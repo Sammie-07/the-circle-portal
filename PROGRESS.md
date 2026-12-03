@@ -171,6 +171,18 @@ script unsets `ANTHROPIC_API_KEY` so AI fails loud locally instead of spending t
 
 Every code change is recorded here, newest first.
 
+### 2026-12-03
+- **Circle ⭕ Instagram DM replies (GHL).** Adriana opens the DM by hand (new follower, or a real comment); when
+  the person replies, the GHL workflow posts to `POST /api/ghl/ig-dm?key=<app_settings.ig_dm_webhook_key>`.
+  `src/lib/dm-reply.ts` reads contact id, name, Instagram handle, their reply (`message`), `path`
+  (new_follower/comment), `topic` and `opener` wherever GHL puts them, saves to new table `dm_replies`
+  (RLS staff), replies 200, then Gogo's Brain writes a first-person DM (280-550 chars, names their struggle,
+  one Brain insight, bridges to The Circle; no links, no seat count, no em dashes) and POSTs
+  `{contact_id, name, instagram_username, path, their_message, pain_point, dm_reply, send_reply}` to
+  `app_settings.ig_dm_return_webhook`. `send_reply` is "no" when the brain judges it not a fit (stop request,
+  spam, logistics). Buttons ("I'm Ready. Apply" / "Learn More First") are set in GHL. Brain search retries
+  once on timeout.
+
 ### 2026-11-26
 - **12-Month CEO Business Plan (Admin → CEO Calls; renamed from "CEO Roadmap" 2026-11-26, public link now /plan/<token>; code/DB still use roadmap_* names).** The deliverable for people who had a CEO Call with Gogo, a
   separate product from The Circle (never called a blueprint). Each CEO Call card has a roadmap panel:

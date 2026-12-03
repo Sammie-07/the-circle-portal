@@ -764,3 +764,17 @@ alter table problem_statements
   add column if not exists roadmap_started_at timestamptz,
   add column if not exists roadmap_email text,
   add column if not exists roadmap_sent_at timestamptz;
+
+-- 2026-12-03: Circle Instagram DM replies (GHL webhook /api/ghl/ig-dm)
+create table if not exists dm_replies (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  contact_id text, name text, instagram text, message text, path text, topic text, opener text,
+  raw jsonb, reply text, pain_point text, skip boolean not null default false,
+  status text not null default 'pending' check (status in ('pending','ready','error')),
+  error text, ghl_sent_at timestamptz, ghl_error text
+);
+create index if not exists dm_replies_created_idx on dm_replies (created_at desc);
+alter table dm_replies enable row level security;
+create policy "staff read dm replies" on dm_replies for select using (is_admin());
+-- app_settings keys: ig_dm_webhook_key, ig_dm_return_webhook
