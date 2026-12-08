@@ -778,3 +778,35 @@ create index if not exists dm_replies_created_idx on dm_replies (created_at desc
 alter table dm_replies enable row level security;
 create policy "staff read dm replies" on dm_replies for select using (is_admin());
 -- app_settings keys: ig_dm_webhook_key, ig_dm_return_webhook
+
+-- 2026-12-08: fix silent profile-creation failure on signup.
+-- handle_new_user had no search_path, so when Supabase Auth ran it (search_path = auth)
+-- the unqualified admin_invites lookup errored and the EXCEPTION block swallowed it:
+-- no profile row, invited staff got no role ("We don't recognize this email").
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $function$
+DECLARE
+  intended TEXT;
+BEGIN
+  BEGIN
+    SELECT intended_role INTO intended
+    FROM public.admin_invites
+    WHERE lower(email) = lower(NEW.email)
+    LIMIT 1;
+
+    INSERT INTO public.profiles (id, email, role, full_name)
+    VALUES (NEW.id, NEW.email, COALESCE(intended, 'member'),
+            COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.email))
+    ON CONFLICT (id) DO UPDATE
+      SET email = NEW.email,
+          role = CASE WHEN intended IS NOT NULL THEN intended ELSE profiles.role END;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'handle_new_user failed for %: %', NEW.email, SQLERRM;
+  END;
+  RETURN NEW;
+END;
+$function$;
