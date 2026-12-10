@@ -171,6 +171,21 @@ script unsets `ANTHROPIC_API_KEY` so AI fails loud locally instead of spending t
 
 Every code change is recorded here, newest first.
 
+### 2026-12-10
+- **SendGrid click/open tracking off for every portal email.** The tracking redirect domain
+  (`url6427.gogosrealestate.com/ls/click`) is plain http, so Chrome showed "This site doesn't support a
+  secure connection" when members clicked the weekly check-in email. `src/lib/email.ts` now always sends
+  `tracking_settings: NO_TRACKING`, and every route that calls SendGrid directly (Friday reminders, check-in
+  and blueprint-revision admin notices, blueprint send/publish, report send) spreads the same constant.
+  Rule: any new direct SendGrid call must include `NO_TRACKING`.
+
+### 2026-12-08
+- **Signup profile trigger fixed (DB only).** `public.handle_new_user` had no `search_path`, so when Supabase
+  Auth ran it the unqualified `admin_invites` lookup errored and was swallowed: no profile row, and invited
+  staff got no role ("We don't recognize this email"). Now `SET search_path = public`, table qualified,
+  case-insensitive invite match, errors raised as warnings. Backfilled 10 auth users missing profiles
+  (the new assistant as admin, the rest member). Recorded in `supabase-schema.sql`.
+
 ### 2026-12-03
 - **Circle ⭕ Instagram DM replies (GHL).** Adriana opens the DM by hand (new follower, or a real comment); when
   the person replies, the GHL workflow posts to `POST /api/ghl/ig-dm?key=<app_settings.ig_dm_webhook_key>`.

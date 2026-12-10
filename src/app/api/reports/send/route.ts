@@ -1,3 +1,4 @@
+import { NO_TRACKING } from '@/lib/email'
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
         Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(sgPayload),
+      body: JSON.stringify({ ...sgPayload, tracking_settings: NO_TRACKING }),
     })
 
     if (!sgRes.ok) {

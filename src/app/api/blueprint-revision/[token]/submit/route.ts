@@ -1,3 +1,4 @@
+import { NO_TRACKING } from '@/lib/email'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 
@@ -91,6 +92,7 @@ async function notifyAdmins(supabase: SupabaseClient, memberId: string, answers:
             from: { email: process.env.SENDGRID_FROM_EMAIL! },
             subject: `${memberName} requested a blueprint revision`,
             content: [{ type: 'text/html', value: html }],
+            tracking_settings: NO_TRACKING,
           }),
         })
       )

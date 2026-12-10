@@ -1,3 +1,4 @@
+import { NO_TRACKING } from '@/lib/email'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
@@ -16,6 +17,7 @@ async function sendEmail(to: string, subject: string, html: string) {
       from: { email: process.env.SENDGRID_FROM_EMAIL! },
       subject,
       content: [{ type: 'text/html', value: html }],
+      tracking_settings: NO_TRACKING,
     }),
   })
 }

@@ -1,3 +1,4 @@
+import { NO_TRACKING } from '@/lib/email'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 
@@ -97,6 +98,7 @@ export async function POST(
             from: { email: process.env.SENDGRID_FROM_EMAIL! },
             subject: `${memberName} submitted their Weekly Check-In`,
             content: [{ type: 'text/html', value: html }],
+            tracking_settings: NO_TRACKING,
           }),
         })
       )

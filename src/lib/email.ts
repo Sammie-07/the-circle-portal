@@ -2,11 +2,18 @@
 // design: dark background, red Circle mark, gold eyebrow, serif heading, gold
 // CTA button, divider footer).
 
-// opts.disableClickTracking — turn OFF SendGrid click tracking for this send.
-// REQUIRED for auth emails: with tracking on, SendGrid rewrites every link to a
+// Click/open tracking is OFF for every portal email (2026-12-10). With tracking on, SendGrid rewrites every link to a
 // one-time redirect through its tracking domain (url*.gogosrealestate.com/ls/click),
 // which adds latency and, worse, lets scanners/previews consume our single-use
-// magic-link token before the member clicks. Disabling it sends the clean direct link.
+// magic-link token before the member clicks. The tracking domain is also plain http,
+// so Chrome shows "This site doesn't support a secure connection" on every click.
+// Any code that calls SendGrid directly must spread NO_TRACKING into its payload.
+export const NO_TRACKING = {
+  click_tracking: { enable: false, enable_text: false },
+  open_tracking: { enable: false },
+}
+
+// opts.disableClickTracking is kept for older callers; tracking is always off now.
 export async function sendEmail(
   to: string,
   subject: string,
@@ -19,12 +26,8 @@ export async function sendEmail(
     subject,
     content: [{ type: 'text/html', value: html }],
   }
-  if (opts?.disableClickTracking) {
-    payload.tracking_settings = {
-      click_tracking: { enable: false, enable_text: false },
-      open_tracking: { enable: false },
-    }
-  }
+  void opts
+  payload.tracking_settings = NO_TRACKING
   return fetch('https://api.sendgrid.com/v3/mail/send', {
     method: 'POST',
     headers: {

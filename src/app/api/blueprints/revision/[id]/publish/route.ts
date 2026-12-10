@@ -1,3 +1,4 @@
+import { NO_TRACKING } from '@/lib/email'
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 
@@ -100,6 +101,7 @@ export async function POST(
           },
           subject: `Your updated Circle Blueprint is ready, ${member.name}`,
           content: [{ type: 'text/html', value: buildMemberEmail(member.name, blueprintUrl) }],
+          tracking_settings: NO_TRACKING,
         }),
       })
       emailed = sgRes.ok
