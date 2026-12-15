@@ -11,7 +11,8 @@ import MemberDocumentsPanel from '@/components/admin/MemberDocumentsPanel'
 import MemberPaymentsPanel from '@/components/admin/MemberPaymentsPanel'
 import HomeworkPanel from '@/components/admin/HomeworkPanel'
 import MemberOnboardingPanel from '@/components/admin/MemberOnboardingPanel'
-import { fmtFullDate, daysBetween, todayET, planLabel } from '@/lib/membership'
+import { fmtFullDate, daysBetween, todayET, planLabel, inFinalMonth, RENEWAL_LABELS, type RenewalStatus } from '@/lib/membership'
+import MemberTabs from '@/components/admin/MemberTabs'
 import SendInviteButton from '@/components/admin/SendInviteButton'
 import CheckinLinkButton from '@/components/admin/CheckinLinkButton'
 import RevisionLinkButton from '@/components/admin/RevisionLinkButton'
@@ -47,12 +48,16 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   // Membership dates live on member_billing (RLS is admin-only, so read with the service client).
   const { data: billing } = await admin
     .from('member_billing')
-    .select('membership_start, membership_end, extension_months, extension_note, schedule, term_months, membership_status')
+    .select('membership_start, membership_end, extension_months, extension_note, schedule, term_months, membership_status, renewal_status, renewal_status_for')
     .eq('member_id', id)
     .maybeSingle()
   const startDate: string | null = billing?.membership_start ?? member.join_date ?? null
   const endDate: string | null = billing?.membership_end ?? null
   const daysLeft = endDate ? daysBetween(todayET(), endDate) : null
+  const endingSoon = member.status === 'active' && inFinalMonth(endDate, todayET())
+  // A renewal status only counts for the end date it was recorded against.
+  const renewalStatus: RenewalStatus | null =
+    billing?.renewal_status && billing.renewal_status_for === endDate ? (billing.renewal_status as RenewalStatus) : null
 
   const headshotUrl = headshot?.id ? `/api/member-documents/${headshot.id}/download` : null
 
@@ -114,6 +119,8 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
   }
 
   const health = getHealthLabel(attendanceRate)
+  const sentReports = (reports ?? []).filter(r => r.sent_at).length
+  const statCard = 'block bg-[var(--surface)] border border-[var(--border-color)] rounded p-4 hover:border-[var(--gold-line)] transition-colors'
 
   return (
     <div className="p-4 sm:p-8 max-w-7xl">
@@ -181,110 +188,132 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
 
       <div className="h-px bg-gradient-to-r from-transparent via-[#C9A227]/40 to-transparent mb-8" />
 
-      {/* Stats */}
+      {/* Stats — each card jumps to its tab */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <div className="bg-[var(--surface)] border border-[var(--border-color)] rounded p-4">
+        <a href="#payments" className={statCard}>
           <p className="text-[var(--text-3)] text-xs uppercase tracking-wider mb-2">Membership</p>
           <p className="text-[var(--text)] text-sm">Start <span className="font-serif text-base">{fmtFullDate(startDate)}</span></p>
           <p className="text-[var(--text)] text-sm">End <span className="font-serif text-base">{fmtFullDate(endDate)}</span></p>
           <p className="text-[var(--text-3)] text-xs mt-1">
             {billing ? planLabel(billing.schedule, billing.term_months) : 'No billing plan yet'}
             {billing?.extension_months ? ` · +${billing.extension_months} mo bonus` : ''}
-            {daysLeft !== null && member.status === 'active' && daysLeft >= 0 && daysLeft <= 31 && (
+            {endingSoon && (
               <span className="block text-amber-400">Ends in {daysLeft} day{daysLeft === 1 ? '' : 's'}</span>
             )}
           </p>
+          {endingSoon && (
+            <p className={`text-xs mt-1 ${renewalStatus ? 'text-[var(--gold-text)]' : 'text-amber-400'}`}>
+              Renewal: {renewalStatus ? RENEWAL_LABELS[renewalStatus] : 'not contacted yet'}
+            </p>
+          )}
           {billing?.extension_note && <p className="text-[var(--text-4)] text-[10px] mt-1">{billing.extension_note}</p>}
-        </div>
-        <div className="bg-[var(--surface)] border border-[var(--border-color)] rounded p-4">
+        </a>
+        <a href="#weekly" className={statCard}>
           <p className="text-[var(--text-3)] text-xs uppercase tracking-wider mb-2">Attendance</p>
           <p className="text-[var(--text)] font-serif text-2xl">{attendanceRate !== null ? `${attendanceRate}%` : '—'}</p>
           <p className="text-[var(--text-3)] text-xs mt-1">{attended} of {total} calls</p>
-        </div>
-        <div className="bg-[var(--surface)] border border-[var(--border-color)] rounded p-4">
+        </a>
+        <a href="#homework" className={statCard}>
           <p className="text-[var(--text-3)] text-xs uppercase tracking-wider mb-2">Tasks Done</p>
           <p className="text-[var(--text)] font-serif text-2xl">{taskRate !== null ? `${taskRate}%` : '—'}</p>
           <p className="text-[var(--text-3)] text-xs mt-1">{tasksDone} of {taskTotal} tasks</p>
-        </div>
-        <div className="bg-[var(--surface)] border border-[var(--border-color)] rounded p-4">
+        </a>
+        <a href="#reports" className={statCard}>
           <p className="text-[var(--text-3)] text-xs uppercase tracking-wider mb-2">Reports Sent</p>
-          <p className="text-[var(--text)] font-serif text-2xl">{(reports ?? []).filter(r => r.sent_at).length}</p>
+          <p className="text-[var(--text)] font-serif text-2xl">{sentReports}</p>
           <p className="text-[var(--text-3)] text-xs mt-1">{(reports ?? []).length} total generated</p>
-        </div>
+        </a>
       </div>
 
-      {/* Homework & Tasks — FIRST so progress is front-and-center */}
-      <div className="mb-6">
-        <HomeworkPanel memberId={id} />
-      </div>
-
-      {/* Log This Week + Reports — the small panels, side by side near the top */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        {/* Weekly Log Form */}
-        <div>
-          <h2 className="text-[var(--text)] font-serif text-lg mb-4">Log This Week</h2>
-          <WeeklyLogForm memberId={id} />
-
-          {/* Past logs — editable inline */}
-          {allLogs.length > 0 && (
-            <div className="mt-6">
-              <h3 className="text-[var(--text-2)] text-xs uppercase tracking-wider mb-3">Recent Weeks <span className="text-[var(--text-4)] normal-case tracking-normal">· tap to edit</span></h3>
-              <WeeklyLogsEditor memberId={id} logs={allLogs} />
-            </div>
-          )}
-        </div>
-
-        {/* Report Panel */}
-        <div>
-          <h2 className="text-[var(--text)] font-serif text-lg mb-4">Reports</h2>
-          <MemberReportPanel memberId={id} memberName={member.name} memberEmail={member.email ?? null} reports={reports ?? []} />
-        </div>
-      </div>
-
-      {/* Blueprint */}
-      <div className="mb-6">
-        <BlueprintPanel
-          memberId={id}
-          memberName={member.name}
-          memberEmail={member.email ?? null}
-          blueprintHtml={member.blueprint_html ?? null}
-          blueprintGeneratedAt={member.blueprint_generated_at ?? null}
-          blueprintSentToGogoAt={member.blueprint_sent_to_gogo_at ?? null}
-          blueprintSentToMemberAt={member.blueprint_sent_to_member_at ?? null}
-          blueprintShareToken={member.blueprint_share_token ?? null}
-          blueprintTranscript={member.blueprint_transcript ?? null}
-          pendingRevision={pendingRevision ?? null}
-          blueprintDraftHtml={member.blueprint_draft_html ?? null}
-          blueprintVersions={blueprintVersions ?? []}
-        />
-      </div>
-
-      {/* Clarity Calls */}
-      <div className="mb-6">
-        <ClarityCallsPanel memberId={member.id} />
-      </div>
-
-      {/* Onboarding checklist + Drive / notes links */}
-      <div className="mb-6">
-        <MemberOnboardingPanel
-          memberId={member.id}
-          onboarding={(member.onboarding as Record<string, boolean> | null) ?? null}
-          focusGoal={member.focus_goal ?? null}
-          disc={member.disc ?? null}
-          driveFolderUrl={member.drive_folder_url ?? null}
-          notesDocUrl={member.notes_doc_url ?? null}
-        />
-      </div>
-
-      {/* Documents */}
-      <div className="mb-6">
-        <MemberDocumentsPanel memberId={member.id} />
-      </div>
-
-      {/* Payments — LAST (admin only) */}
-      <div className="mb-6">
-        <MemberPaymentsPanel memberId={member.id} programStart={member.join_date ?? null} />
-      </div>
+      <MemberTabs
+        tabs={[
+          {
+            id: 'homework',
+            label: 'Homework',
+            badge: taskTotal ? `${tasksDone}/${taskTotal}` : null,
+            content: <HomeworkPanel memberId={id} />,
+          },
+          {
+            id: 'weekly',
+            label: 'Weekly Logs',
+            badge: total ? String(total) : null,
+            content: (
+              <div className="max-w-3xl">
+                <h2 className="text-[var(--text)] font-serif text-lg mb-4">Log This Week</h2>
+                <WeeklyLogForm memberId={id} />
+                {allLogs.length > 0 && (
+                  <div className="mt-6">
+                    <h3 className="text-[var(--text-2)] text-xs uppercase tracking-wider mb-3">Recent Weeks <span className="text-[var(--text-4)] normal-case tracking-normal">· tap to edit</span></h3>
+                    <WeeklyLogsEditor memberId={id} logs={allLogs} />
+                  </div>
+                )}
+              </div>
+            ),
+          },
+          {
+            id: 'reports',
+            label: 'Reports',
+            badge: (reports ?? []).length ? String((reports ?? []).length) : null,
+            content: (
+              <div className="max-w-3xl">
+                <h2 className="text-[var(--text)] font-serif text-lg mb-4">Reports</h2>
+                <MemberReportPanel memberId={id} memberName={member.name} memberEmail={member.email ?? null} reports={reports ?? []} />
+              </div>
+            ),
+          },
+          {
+            id: 'blueprint',
+            label: 'Blueprint',
+            alert: !!pendingRevision,
+            content: (
+              <BlueprintPanel
+                memberId={id}
+                memberName={member.name}
+                memberEmail={member.email ?? null}
+                blueprintHtml={member.blueprint_html ?? null}
+                blueprintGeneratedAt={member.blueprint_generated_at ?? null}
+                blueprintSentToGogoAt={member.blueprint_sent_to_gogo_at ?? null}
+                blueprintSentToMemberAt={member.blueprint_sent_to_member_at ?? null}
+                blueprintShareToken={member.blueprint_share_token ?? null}
+                blueprintTranscript={member.blueprint_transcript ?? null}
+                pendingRevision={pendingRevision ?? null}
+                blueprintDraftHtml={member.blueprint_draft_html ?? null}
+                blueprintVersions={blueprintVersions ?? []}
+              />
+            ),
+          },
+          {
+            id: 'calls',
+            label: 'Clarity Calls',
+            content: <ClarityCallsPanel memberId={member.id} />,
+          },
+          {
+            id: 'onboarding',
+            label: 'Onboarding',
+            content: (
+              <MemberOnboardingPanel
+                memberId={member.id}
+                onboarding={(member.onboarding as Record<string, boolean> | null) ?? null}
+                focusGoal={member.focus_goal ?? null}
+                disc={member.disc ?? null}
+                driveFolderUrl={member.drive_folder_url ?? null}
+                notesDocUrl={member.notes_doc_url ?? null}
+              />
+            ),
+          },
+          {
+            id: 'documents',
+            label: 'Documents',
+            content: <MemberDocumentsPanel memberId={member.id} />,
+          },
+          {
+            id: 'payments',
+            label: 'Membership & Payments',
+            alert: endingSoon && !renewalStatus,
+            content: <MemberPaymentsPanel memberId={member.id} programStart={member.join_date ?? null} />,
+          },
+        ]}
+      />
     </div>
   )
 }

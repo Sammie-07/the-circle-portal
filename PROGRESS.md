@@ -146,7 +146,7 @@ self-authenticating routes it exempts: `/b/`, `/r/`, `/checkin/`, `/api/ghl/`, `
 | `task-reminders` | `0 14 * * *` (daily ~9–10am ET) | One bundled email per member of tasks near deadline (3 days before → 3 after) |
 | `tuesday-digest` | `0 13 * * 2` (Tue 9am ET) | AI narrative recap of each real member's past week to Gogo+admins, before office hours |
 | `payment-reminders` | `30 13 * * *` (daily 9:30am ET) | Emails admins about member payments due today (+ still-unpaid overdue) so they check Stripe & update the portal |
-| `membership-ending` | `15 14 * * *` (daily ~10:15am ET) | One month before each active member's end date, emails Adriana (`app_settings.membership_end_notify_emails`) with name, phone, start/end so she can text them. Once per end date (`member_billing.end_reminder_sent_for`). `?dry=1` previews. |
+| `membership-ending` | `15 14 * * *` (daily ~10:15am ET) | One month before each active member's end date, emails Adriana (`app_settings.membership_end_notify_emails`) with name, phone, start/end so she can text them, and posts a portal bell notification (popup handles the rest). Once per end date (`member_billing.end_reminder_sent_for`). `?dry=1` previews. |
 
 ## 7. Environment variables
 
@@ -173,6 +173,22 @@ script unsets `ANTHROPIC_API_KEY` so AI fails loud locally instead of spending t
 Every code change is recorded here, newest first.
 
 ### 2026-12-15
+- **Member profile tabs + in-portal renewal popup.**
+  - Admin member page (`/admin/member/[id]`) is now tabbed: Homework, Weekly Logs, Reports, Blueprint,
+    Clarity Calls, Onboarding, Documents, Membership & Payments (`MemberTabs`). Active tab lives in the
+    URL hash (`#payments`, `#homework`…), so bell/popup links and the stat cards open the right tab.
+    Tabs mount on first open and stay mounted. The tab bar sticks under the top bar.
+  - Admin `<main>` changed from `overflow-auto` to `min-w-0 overflow-x-clip` so sticky headers work
+    (the top bar was never actually sticking). Wide tables keep their own `overflow-x-auto` wrappers.
+  - `MembershipEndingPopup` (admin layout): pops up for staff when an active member is in the final
+    month before their end date and nobody has logged the renewal conversation. "Text {name}" opens
+    Messages with a draft; Texted them / Renewing / Not renewing saves to
+    `member_billing.renewal_status` (+ `renewal_status_for` = the end date it applies to, so a new end
+    date re-arms it). "Remind me tomorrow" snoozes for the day (localStorage). API:
+    `GET/POST /api/admin/membership-ending`.
+  - `membership-ending` cron also writes an `admin_notifications` row (type `membership_ending`,
+    deduped per member + end date); the bell links to the member's Membership tab or reopens the popup.
+  - Membership stat card shows the renewal status during the final month.
 - **Membership start/end dates, January break, end-of-membership alerts, sheet import.**
   - Circle Members table and Payments tab show Start and End (exact day). End = start + plan length +
     bonus months (`member_billing.extension_months`, `extension_note`); a "+1 mo" tag marks the bonus and

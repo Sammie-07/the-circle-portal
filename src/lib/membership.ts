@@ -42,6 +42,20 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((b - a) / 86_400_000)
 }
 
+/** True when `end` is today or later and today is inside the month before it (the renewal window). */
+export function inFinalMonth(end: string | null | undefined, today: string): boolean {
+  if (!end) return false
+  return end >= today && addMonths(end, -1) <= today
+}
+
+export const RENEWAL_STATUSES = ['texted', 'renewing', 'not_renewing'] as const
+export type RenewalStatus = (typeof RENEWAL_STATUSES)[number]
+export const RENEWAL_LABELS: Record<RenewalStatus, string> = {
+  texted: 'Texted, waiting to hear back',
+  renewing: 'Renewing',
+  not_renewing: 'Not renewing',
+}
+
 /** Plan label from billing: "1 yr · Monthly", "6 mo · Monthly", "1 yr · Paid in full". */
 export function planLabel(schedule: string | null | undefined, termMonths: number | null | undefined): string {
   const term = termMonths || DEFAULT_TERM_MONTHS

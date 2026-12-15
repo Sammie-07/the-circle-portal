@@ -4,6 +4,7 @@ import Sidebar from '@/components/shared/Sidebar'
 import ChatBubble from '@/components/dashboard/ChatBubble'
 import PortalTopBar from '@/components/shared/PortalTopBar'
 import { getOfficeHoursStatus } from '@/lib/office-hours'
+import MembershipEndingPopup from '@/components/admin/MembershipEndingPopup'
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -24,13 +25,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <div className="flex flex-col md:flex-row min-h-screen">
       <Sidebar role="admin" memberName={profile?.full_name ?? user.email} />
-      <main className="flex-1 overflow-auto pb-28">
+      <main className="flex-1 min-w-0 overflow-x-clip pb-28">
         {/* Join button only on the actual meeting day — never a permanent link to the Zoom. */}
         <PortalTopBar topline="The Circle · Admin" zoomLink={oh.isMeetingDayET ? oh.zoomLink : null} showNotifications />
         {children}
       </main>
       {/* Staff get their own persisted Ask Gogo chat (staff-keyed sessions). */}
       <ChatBubble />
+      {/* Pops up when a member enters the final month before their end date. */}
+      <MembershipEndingPopup />
     </div>
   )
 }

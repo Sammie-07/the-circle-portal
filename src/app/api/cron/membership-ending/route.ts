@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { brandedEmail, sendEmail } from '@/lib/email'
-import { addMonths, daysBetween, fmtFullDate, planLabel, todayET } from '@/lib/membership'
+import { daysBetween, fmtFullDate, inFinalMonth, planLabel, todayET } from '@/lib/membership'
 import { NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
@@ -63,7 +63,7 @@ export async function GET(request: Request) {
       if (!r.m || r.m.status !== 'active' || r.m.is_internal) return false
       const end = r.membership_end as string
       if (r.end_reminder_sent_for === end) return false // already told about this end date
-      return addMonths(end, -1) <= today // inside the final month
+      return inFinalMonth(end, today)
     })
     .sort((a, b) => (a.membership_end as string).localeCompare(b.membership_end as string))
 
@@ -78,6 +78,27 @@ export async function GET(request: Request) {
       members: due.map((r) => ({ name: r.m!.name, end: r.membership_end, days_left: daysBetween(today, r.membership_end as string) })),
     })
   }
+
+  // Portal bell notification, one per member per end date (dedupe_key makes this
+  // idempotent, so a retry after a failed email doesn't duplicate it). The admin
+  // popup reads member_billing directly, so it works even if this insert fails.
+  const { error: notifError } = await supabase.from('admin_notifications').upsert(
+    due.map((r) => {
+      const end = r.membership_end as string
+      const days = daysBetween(today, end)
+      return {
+        type: 'membership_ending',
+        member_id: r.m!.id,
+        member_name: r.m!.name,
+        emoji: '⏳',
+        title: `${r.m!.name}'s membership ends ${fmtFullDate(end)}`,
+        body: `${days} day${days === 1 ? '' : 's'} left. Text them about wrapping up and renewing for next year${r.m!.phone ? ` (${r.m!.phone})` : ''}.`,
+        dedupe_key: `membership_end:${r.member_id}:${end}`,
+      }
+    }),
+    { onConflict: 'dedupe_key', ignoreDuplicates: true }
+  )
+  if (notifError) console.error('[membership-ending] notification insert failed', notifError)
 
   const card = (r: (typeof due)[number]) => {
     const m = r.m!

@@ -832,3 +832,13 @@ ALTER TABLE public.members
   ADD COLUMN IF NOT EXISTS notes_doc_url text;
 INSERT INTO public.app_settings (key, value) VALUES ('membership_end_notify_emails', 'admin@gogosrealestate.com')
 ON CONFLICT (key) DO NOTHING;
+
+-- 2026-12-15: renewal conversation tracking + membership-ending bell notifications
+ALTER TABLE public.member_billing
+  ADD COLUMN IF NOT EXISTS renewal_status text CHECK (renewal_status IN ('texted','renewing','not_renewing')),
+  ADD COLUMN IF NOT EXISTS renewal_status_for date,
+  ADD COLUMN IF NOT EXISTS renewal_updated_at timestamptz,
+  ADD COLUMN IF NOT EXISTS renewal_updated_by uuid;
+ALTER TABLE admin_notifications DROP CONSTRAINT IF EXISTS admin_notifications_type_check;
+ALTER TABLE admin_notifications ADD CONSTRAINT admin_notifications_type_check
+  CHECK (type IN ('celebration','post_created','revision_submitted','membership_ending'));

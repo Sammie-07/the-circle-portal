@@ -5,7 +5,7 @@ import Link from 'next/link'
 
 interface Notif {
   id: string
-  type: 'celebration' | 'post_created' | 'revision_submitted'
+  type: 'celebration' | 'post_created' | 'revision_submitted' | 'membership_ending'
   emoji: string | null
   title: string
   body: string
@@ -168,6 +168,17 @@ export default function NotificationBell() {
                         )}
                         {n.type === 'revision_submitted' && n.member_id && (
                           <Link href={`/admin/member/${n.member_id}`} onClick={() => setOpen(false)} className="text-[11px] text-[var(--gold-text)] hover:text-[var(--gold)]">Review & approve →</Link>
+                        )}
+                        {n.type === 'membership_ending' && n.member_id && (
+                          <Link href={`/admin/member/${n.member_id}#payments`} onClick={() => setOpen(false)} className="text-[11px] text-[var(--gold-text)] hover:text-[var(--gold)]">Open membership →</Link>
+                        )}
+                        {n.type === 'membership_ending' && (
+                          <button
+                            onClick={() => { setOpen(false); window.dispatchEvent(new Event('membership-ending:open')) }}
+                            className="text-[11px] text-[var(--gold-text)] hover:text-[var(--gold)]"
+                          >
+                            Text & mark renewal
+                          </button>
                         )}
                         {n.type === 'celebration' && n.achievement_id && (
                           <button
