@@ -8,9 +8,10 @@ const EDITOR_ROLES = new Set(['owner', 'admin', 'manager'])
 
 // Safety cap so a bad/open-ended plan can't create a runaway number of rows.
 const MAX_ROWS = 60
-// Default horizon when no membership_end is set: The Circle is a 12-month program.
-const DEFAULT_MONTHLY_COUNT = 12
-const DEFAULT_ANNUAL_COUNT = 1
+// Payment count comes from the plan length (term_months, default 12) — never from
+// membership_end, which can include bonus months (e.g. the January 2027 break)
+// that must not create an extra payment.
+const DEFAULT_TERM = 12
 
 function pad(n: number) { return String(n).padStart(2, '0') }
 function isoDate(d: Date) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
@@ -26,15 +27,14 @@ function buildSchedule(b: {
 }): PlanRow[] {
   const start = b.membership_start ? new Date(b.membership_start + 'T00:00:00') : new Date()
   start.setHours(0, 0, 0, 0)
-  const end = b.membership_end ? new Date(b.membership_end + 'T00:00:00') : null
+  const term = b.term_months && b.term_months > 0 ? b.term_months : DEFAULT_TERM
 
   const rows: PlanRow[] = []
 
   if (b.schedule === 'annual') {
-    const limit = end ? MAX_ROWS : DEFAULT_ANNUAL_COUNT
+    const limit = Math.max(1, Math.ceil(term / 12))
     const d = new Date(start)
     for (let i = 0; i < limit && rows.length < MAX_ROWS; i++) {
-      if (end && d > end) break
       rows.push({ due_date: isoDate(d), period_label: String(d.getFullYear()) })
       d.setFullYear(d.getFullYear() + 1)
     }
@@ -42,14 +42,12 @@ function buildSchedule(b: {
     // monthly — pay on due_day each month. Plan length (term_months) caps the number
     // of payments so a 6-month deal makes exactly 6 rows, not the 12-month default.
     const wantedDay = b.due_day ? Math.min(Math.max(Number(b.due_day), 1), 31) : start.getDate()
-    const term = b.term_months && b.term_months > 0 ? b.term_months : null
-    const limit = term ?? (end ? MAX_ROWS : DEFAULT_MONTHLY_COUNT)
+    const limit = term
     let y = start.getFullYear()
     let m = start.getMonth()
     for (let i = 0; i < limit && rows.length < MAX_ROWS; i++) {
       const daysInMonth = new Date(y, m + 1, 0).getDate()
       const d = new Date(y, m, Math.min(wantedDay, daysInMonth))
-      if (end && d > end) break
       rows.push({
         due_date: isoDate(d),
         period_label: d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),

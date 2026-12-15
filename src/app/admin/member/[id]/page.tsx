@@ -10,6 +10,8 @@ import ClarityCallsPanel from '@/components/admin/ClarityCallsPanel'
 import MemberDocumentsPanel from '@/components/admin/MemberDocumentsPanel'
 import MemberPaymentsPanel from '@/components/admin/MemberPaymentsPanel'
 import HomeworkPanel from '@/components/admin/HomeworkPanel'
+import MemberOnboardingPanel from '@/components/admin/MemberOnboardingPanel'
+import { fmtFullDate, daysBetween, todayET, planLabel } from '@/lib/membership'
 import SendInviteButton from '@/components/admin/SendInviteButton'
 import CheckinLinkButton from '@/components/admin/CheckinLinkButton'
 import RevisionLinkButton from '@/components/admin/RevisionLinkButton'
@@ -41,6 +43,16 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
     .order('uploaded_at', { ascending: false })
     .limit(1)
     .maybeSingle()
+
+  // Membership dates live on member_billing (RLS is admin-only, so read with the service client).
+  const { data: billing } = await admin
+    .from('member_billing')
+    .select('membership_start, membership_end, extension_months, extension_note, schedule, term_months, membership_status')
+    .eq('member_id', id)
+    .maybeSingle()
+  const startDate: string | null = billing?.membership_start ?? member.join_date ?? null
+  const endDate: string | null = billing?.membership_end ?? null
+  const daysLeft = endDate ? daysBetween(todayET(), endDate) : null
 
   const headshotUrl = headshot?.id ? `/api/member-documents/${headshot.id}/download` : null
 
@@ -129,7 +141,7 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
           </div>
           <div className="text-right space-y-2 lg:w-64 shrink-0">
             <p className={`text-sm font-medium ${health.color}`}>{health.label}</p>
-            <p className="text-[var(--text-3)] text-xs">Member since {new Date(member.join_date).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>
+            <p className="text-[var(--text-3)] text-xs">Start {fmtFullDate(startDate)} · End {fmtFullDate(endDate)}</p>
             <div className="flex flex-wrap justify-end items-center gap-2 pt-1">
               <a
                 href={`/api/admin/impersonate?member=${id}`}
@@ -170,7 +182,20 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
       <div className="h-px bg-gradient-to-r from-transparent via-[#C9A227]/40 to-transparent mb-8" />
 
       {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <div className="bg-[var(--surface)] border border-[var(--border-color)] rounded p-4">
+          <p className="text-[var(--text-3)] text-xs uppercase tracking-wider mb-2">Membership</p>
+          <p className="text-[var(--text)] text-sm">Start <span className="font-serif text-base">{fmtFullDate(startDate)}</span></p>
+          <p className="text-[var(--text)] text-sm">End <span className="font-serif text-base">{fmtFullDate(endDate)}</span></p>
+          <p className="text-[var(--text-3)] text-xs mt-1">
+            {billing ? planLabel(billing.schedule, billing.term_months) : 'No billing plan yet'}
+            {billing?.extension_months ? ` · +${billing.extension_months} mo bonus` : ''}
+            {daysLeft !== null && member.status === 'active' && daysLeft >= 0 && daysLeft <= 31 && (
+              <span className="block text-amber-400">Ends in {daysLeft} day{daysLeft === 1 ? '' : 's'}</span>
+            )}
+          </p>
+          {billing?.extension_note && <p className="text-[var(--text-4)] text-[10px] mt-1">{billing.extension_note}</p>}
+        </div>
         <div className="bg-[var(--surface)] border border-[var(--border-color)] rounded p-4">
           <p className="text-[var(--text-3)] text-xs uppercase tracking-wider mb-2">Attendance</p>
           <p className="text-[var(--text)] font-serif text-2xl">{attendanceRate !== null ? `${attendanceRate}%` : '—'}</p>
@@ -237,6 +262,18 @@ export default async function MemberDetailPage({ params }: { params: Promise<{ i
       {/* Clarity Calls */}
       <div className="mb-6">
         <ClarityCallsPanel memberId={member.id} />
+      </div>
+
+      {/* Onboarding checklist + Drive / notes links */}
+      <div className="mb-6">
+        <MemberOnboardingPanel
+          memberId={member.id}
+          onboarding={(member.onboarding as Record<string, boolean> | null) ?? null}
+          focusGoal={member.focus_goal ?? null}
+          disc={member.disc ?? null}
+          driveFolderUrl={member.drive_folder_url ?? null}
+          notesDocUrl={member.notes_doc_url ?? null}
+        />
       </div>
 
       {/* Documents */}

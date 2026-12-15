@@ -1,12 +1,14 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
+import { ONBOARDING_ITEMS } from '@/lib/membership'
 
 // Roles permitted to edit a member's profile (mirrors admin layout staff gate, minus read-only support)
 const EDITOR_ROLES = ['owner', 'admin', 'manager']
 // Deleting a member is more sensitive than editing — owner/admin only
 const DELETER_ROLES = ['owner', 'admin']
-const EDITABLE_FIELDS = ['name', 'email', 'cohort', 'status', 'phone', 'city', 'instagram', 'website', 'bio', 'join_date'] as const
+const EDITABLE_FIELDS = ['name', 'email', 'cohort', 'status', 'phone', 'city', 'instagram', 'website', 'bio', 'join_date', 'focus_goal', 'disc', 'drive_folder_url', 'notes_doc_url'] as const
+const ONBOARDING_KEYS = new Set(ONBOARDING_ITEMS.map((i) => i.key as string))
 const VALID_STATUS = ['active', 'inactive', 'graduated']
 
 // PATCH — staff edit of a member's profile
@@ -28,8 +30,34 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   for (const key of EDITABLE_FIELDS) {
     if (key in body) updates[key] = body[key] ?? null
   }
+  // New free-text fields: store blanks as null.
+  for (const key of ['focus_goal', 'disc', 'drive_folder_url', 'notes_doc_url'] as const) {
+    if (key in updates) updates[key] = typeof updates[key] === 'string' ? (updates[key]!.trim() || null) : null
+  }
 
-  if (Object.keys(updates).length === 0) {
+  // Onboarding checklist: { key: boolean } for known keys only.
+  let onboarding: Record<string, boolean> | undefined
+  if ('onboarding' in body) {
+    const o = body.onboarding
+    if (!o || typeof o !== 'object' || Array.isArray(o)) {
+      return NextResponse.json({ error: 'Invalid onboarding checklist' }, { status: 400 })
+    }
+    onboarding = {}
+    for (const [k, v] of Object.entries(o)) {
+      if (!ONBOARDING_KEYS.has(k) || typeof v !== 'boolean') {
+        return NextResponse.json({ error: `Invalid onboarding item: ${k}` }, { status: 400 })
+      }
+      onboarding[k] = v
+    }
+  }
+  for (const key of ['drive_folder_url', 'notes_doc_url'] as const) {
+    const v = updates[key]
+    if (v && !/^https:\/\/[^\s]+$/.test(v)) {
+      return NextResponse.json({ error: 'Links must start with https://' }, { status: 400 })
+    }
+  }
+
+  if (Object.keys(updates).length === 0 && !onboarding) {
     return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 })
   }
 
@@ -56,7 +84,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const db = createAdminClient()
   const { data, error } = await db
     .from('members')
-    .update(updates)
+    .update(onboarding ? { ...updates, onboarding } : updates)
     .eq('id', id)
     .select()
     .single()

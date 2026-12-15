@@ -1,16 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
+import { computeMembershipEnd } from '@/lib/membership'
 
 export const runtime = 'nodejs'
 
 // Financial data is sensitive — only owner/admin/manager may view or edit.
 const EDITOR_ROLES = new Set(['owner', 'admin', 'manager'])
 const SCHEDULES = new Set(['monthly', 'annual'])
-const STATUSES = new Set(['active', 'paused', 'cancelled'])
+const STATUSES = new Set(['active', 'paused', 'cancelled', 'completed'])
 
 const BILLING_FIELDS =
-  'member_id, schedule, amount, currency, due_day, term_months, membership_start, membership_end, membership_status, notes, updated_at, updated_by'
+  'member_id, schedule, amount, currency, due_day, term_months, membership_start, membership_end, membership_status, notes, extension_months, extension_note, contract_total, updated_at, updated_by'
 
 // GET /api/member-billing?memberId=<uuid> — return the member's billing row (or null).
 export async function GET(request: Request) {
@@ -99,9 +100,28 @@ export async function PUT(request: Request) {
     term_months = t
   }
 
+  // extension_months: bonus months added to the end date (e.g. 1 for the January 2027 break)
+  let extension_months = 0
+  if (body.extension_months !== undefined && body.extension_months !== null && body.extension_months !== '') {
+    const x = Number(body.extension_months)
+    if (!Number.isInteger(x) || x < 0 || x > 12) {
+      return NextResponse.json({ error: 'extension_months must be an integer 0-12' }, { status: 400 })
+    }
+    extension_months = x
+  }
+
+  let contract_total: number | null = null
+  if (body.contract_total !== undefined && body.contract_total !== null && body.contract_total !== '') {
+    const c = Number(body.contract_total)
+    if (Number.isNaN(c) || c < 0) return NextResponse.json({ error: 'contract_total must be a positive number' }, { status: 400 })
+    contract_total = c
+  }
+  const extension_note = typeof body.extension_note === 'string' && body.extension_note.trim() ? body.extension_note.trim() : null
+
   const currency = typeof body.currency === 'string' && body.currency.trim() ? body.currency.trim() : 'USD'
   const membership_start = body.membership_start || null
-  const membership_end = body.membership_end || null
+  // End date defaults to start + plan length + bonus months when left blank.
+  const membership_end = body.membership_end || computeMembershipEnd(membership_start, term_months, extension_months)
   const notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : null
 
   const db = createAdminClient()
@@ -119,6 +139,9 @@ export async function PUT(request: Request) {
         membership_end,
         membership_status,
         notes,
+        extension_months,
+        extension_note,
+        contract_total,
         updated_by: user.id,
         updated_at: new Date().toISOString(),
       },

@@ -22,6 +22,7 @@ export default async function AdminProgressPage() {
       id, name, email, status, is_internal,
       survey_responses ( period_month, answers, status, completed_at )
     `)
+    .neq('status', 'graduated') // past members (imported history) stay off this page
     .order('name', { ascending: true })
 
   // Intake applications (keyed by email) → month-1 baselines.

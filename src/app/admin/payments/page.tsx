@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
+import { fmtFullDate, daysBetween, todayET, planLabel } from '@/lib/membership'
 
 export const metadata = { title: 'Payments · The Circle Admin' }
 
@@ -12,18 +13,21 @@ const MEMBERSHIP_BADGE: Record<string, string> = {
   active: 'text-green-400 border-green-400/30',
   paused: 'text-yellow-400 border-yellow-400/30',
   cancelled: 'text-[#CC1F1F] border-[#CC1F1F]/30',
+  completed: 'text-[#C9A227] border-[#C9A227]/30',
 }
-
-const SCHEDULE_LABEL: Record<string, string> = { monthly: 'Monthly', annual: 'Annual' }
 
 interface Billing {
   member_id: string
   schedule: string
   amount: number | string | null
   currency: string | null
-  due_day: number | null
+  term_months: number | null
+  membership_start: string | null
   membership_end: string | null
   membership_status: string
+  extension_months: number | null
+  extension_note: string | null
+  contract_total: number | string | null
 }
 interface Payment {
   member_id: string
@@ -36,6 +40,119 @@ interface MemberRow {
   id: string
   name: string
   cohort: string | null
+  status: string
+  join_date: string | null
+}
+
+interface Row {
+  m: MemberRow
+  b: Billing | null
+  outstanding: number
+  overdue: boolean
+  nextDue: string | null
+  tracked: boolean
+  paid: number
+  start: string | null
+  end: string | null
+  daysLeft: number | null
+}
+
+function money(n: number, cur = 'USD') {
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n)
+  } catch {
+    return `$${n.toFixed(0)}`
+  }
+}
+
+const th = 'text-left font-medium py-2 pr-4'
+
+function Table({ list, isPast }: { list: Row[]; isPast: boolean }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm min-w-[980px]">
+        <thead>
+          <tr className="text-[var(--text-3)] text-[10px] uppercase tracking-wider border-b border-[var(--border-color)]">
+            <th className={th}>Member</th>
+            <th className={th}>Start</th>
+            <th className={th}>End</th>
+            <th className={th}>Plan</th>
+            <th className={th}>Amount</th>
+            <th className={th}>Contract</th>
+            <th className={th}>Paid</th>
+            {!isPast && <th className={th}>Next due</th>}
+            <th className="text-right font-medium py-2 pr-4">{isPast ? 'Balance' : 'Outstanding'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map(({ m, b, outstanding, overdue, nextDue, tracked, paid, start, end, daysLeft }) => {
+            const cur = b?.currency ?? 'USD'
+            const contract = b?.contract_total != null ? Number(b.contract_total) : null
+            const soon = !isPast && daysLeft !== null && daysLeft >= 0 && daysLeft <= 31
+            const shortBy = contract != null ? contract - paid : 0
+            return (
+              <tr key={m.id} className="border-b border-[var(--border-color)]/50 hover:bg-[var(--surface)] transition-colors">
+                <td className="py-3 pr-4">
+                  <Link href={`/admin/member/${m.id}`} className="text-[var(--text)] hover:text-[#C9A227] transition-colors">
+                    {m.name}
+                  </Link>
+                  {b && (
+                    <span className={`ml-2 text-[9px] uppercase tracking-wider border rounded px-1 py-px ${MEMBERSHIP_BADGE[b.membership_status] ?? 'text-[var(--text-3)] border-[var(--border-color)]'}`}>
+                      {b.membership_status}
+                    </span>
+                  )}
+                  {m.cohort && <span className="block text-[var(--text-4)] text-[10px]">{m.cohort}</span>}
+                </td>
+                <td className="py-3 pr-4 text-[var(--text-2)] whitespace-nowrap">{fmtFullDate(start)}</td>
+                <td className="py-3 pr-4 text-[var(--text-2)] whitespace-nowrap">
+                  {fmtFullDate(end)}
+                  {!!b?.extension_months && (
+                    <span title={b.extension_note ?? undefined} className="ml-1.5 text-[10px] text-[#C9A227] border border-[#C9A227]/30 rounded px-1 py-px">
+                      +{b.extension_months} mo
+                    </span>
+                  )}
+                  {soon && <span className="block text-[10px] text-amber-400">ends in {daysLeft} day{daysLeft === 1 ? '' : 's'}</span>}
+                </td>
+                <td className="py-3 pr-4 text-[var(--text-2)] whitespace-nowrap">{b ? planLabel(b.schedule, b.term_months) : '—'}</td>
+                <td className="py-3 pr-4 text-[var(--text-2)]">
+                  {b?.amount != null ? money(Number(b.amount), cur) : '—'}
+                  {b?.amount != null && b.schedule === 'monthly' && <span className="text-[var(--text-4)] text-[10px]">/mo</span>}
+                </td>
+                <td className="py-3 pr-4 text-[var(--text-2)]">{contract != null ? money(contract, cur) : '—'}</td>
+                <td className="py-3 pr-4 text-[var(--text-2)]">{tracked ? money(paid, cur) : '—'}</td>
+                {!isPast && <td className="py-3 pr-4 text-[var(--text-2)] whitespace-nowrap">{nextDue ? fmtFullDate(nextDue) : '—'}</td>}
+                <td className="py-3 pr-4 text-right">
+                  {isPast ? (
+                    contract == null ? (
+                      <span className="text-[var(--text-4)] text-xs">—</span>
+                    ) : shortBy > 0 ? (
+                      <span className="text-yellow-400">{money(shortBy, cur)} short</span>
+                    ) : (
+                      <span className="text-green-400">Paid in full</span>
+                    )
+                  ) : !tracked ? (
+                    <span className="text-[var(--text-4)] text-xs">not tracked</span>
+                  ) : outstanding > 0 ? (
+                    <span className={overdue ? 'text-[#CC1F1F] font-medium' : 'text-yellow-400'}>
+                      {money(outstanding, cur)}
+                      {overdue && <span className="block text-[10px] uppercase tracking-wider">overdue</span>}
+                    </span>
+                  ) : (
+                    <span className="text-green-400">Paid up</span>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+          {list.length === 0 && (
+            <tr>
+              <td colSpan={9} className="py-8 text-center text-[var(--text-3)] text-sm">No members yet.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 export default async function AdminPaymentsPage() {
@@ -50,8 +167,8 @@ export default async function AdminPaymentsPage() {
   // manager's cookie client can't read them — use the admin client here.
   const db = createAdminClient()
   const [membersRes, billingRes, paymentsRes] = await Promise.all([
-    db.from('members').select('id, name, cohort').order('name', { ascending: true }),
-    db.from('member_billing').select('member_id, schedule, amount, currency, due_day, membership_end, membership_status'),
+    db.from('members').select('id, name, cohort, status, join_date').eq('is_internal', false).order('name', { ascending: true }),
+    db.from('member_billing').select('member_id, schedule, amount, currency, term_months, membership_start, membership_end, membership_status, extension_months, extension_note, contract_total'),
     db.from('member_payments').select('member_id, due_date, amount_due, amount_paid, status'),
   ])
 
@@ -64,7 +181,7 @@ export default async function AdminPaymentsPage() {
     paysBy.set(p.member_id, arr)
   }
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayET()
 
   const rows = members.map((m) => {
     const b = billingBy.get(m.id) ?? null
@@ -83,42 +200,42 @@ export default async function AdminPaymentsPage() {
     }
     const outstanding = due - paid
     const tracked = !!b || ps.length > 0
-    return { m, b, ps, outstanding, overdue, nextDue, tracked }
+    const start = b?.membership_start ?? m.join_date ?? null
+    const end = b?.membership_end ?? null
+    const daysLeft = end ? daysBetween(today, end) : null
+    const row: Row = { m, b, outstanding, overdue, nextDue, tracked, paid, start, end, daysLeft }
+    return row
   })
 
-  // Sort: overdue first, then by outstanding desc, then name
-  rows.sort((a, b) => {
+  const current = rows.filter((r) => r.m.status !== 'graduated')
+  const past = rows
+    .filter((r) => r.m.status === 'graduated')
+    .sort((a, b) => (b.end ?? '').localeCompare(a.end ?? ''))
+
+  // Current: overdue first, then outstanding desc, then soonest end date.
+  current.sort((a, b) => {
     if (a.overdue !== b.overdue) return a.overdue ? -1 : 1
     if (b.outstanding !== a.outstanding) return b.outstanding - a.outstanding
-    return a.m.name.localeCompare(b.m.name)
+    return (a.end ?? '9999').localeCompare(b.end ?? '9999')
   })
 
-  const totalOutstanding = rows.reduce((s, r) => s + (r.outstanding > 0 ? r.outstanding : 0), 0)
-  const overdueCount = rows.filter((r) => r.overdue).length
-  const owingCount = rows.filter((r) => r.outstanding > 0).length
-
-  const money = (n: number, cur = 'USD') => {
-    try {
-      return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur }).format(n)
-    } catch {
-      return `$${n.toFixed(2)}`
-    }
-  }
-  const fmtDate = (d: string) =>
-    new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  const totalOutstanding = current.reduce((s, r) => s + (r.outstanding > 0 ? r.outstanding : 0), 0)
+  const overdueCount = current.filter((r) => r.overdue).length
+  const owingCount = current.filter((r) => r.outstanding > 0).length
+  const endingSoon = current.filter((r) => r.daysLeft !== null && r.daysLeft >= 0 && r.daysLeft <= 31).length
 
   return (
-    <div className="p-4 sm:p-8 max-w-6xl">
+    <div className="p-4 sm:p-8 max-w-7xl">
       <div className="mb-8">
         <p className="text-[var(--gold-text)] text-[10px] tracking-[0.28em] uppercase mb-2">Admin</p>
         <h1 className="text-[var(--text)] font-serif text-[38px]">Payments</h1>
         <p className="text-[var(--text-3)] text-sm mt-1">
-          Every member&apos;s schedule, dues and status in one place.
+          Every member&apos;s dates, plan, dues and status in one place.
         </p>
       </div>
 
       {/* Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
         <div className="bg-[var(--surface)] border border-[var(--border-color)] rounded p-4">
           <p className="text-[var(--text-3)] text-xs uppercase tracking-wider mb-2">Outstanding</p>
           <p className="text-[var(--text)] font-serif text-2xl">{money(totalOutstanding)}</p>
@@ -130,82 +247,33 @@ export default async function AdminPaymentsPage() {
           <p className="text-[var(--text-3)] text-xs mt-1">past-due member{overdueCount === 1 ? '' : 's'}</p>
         </div>
         <div className="bg-[var(--surface)] border border-[var(--border-color)] rounded p-4">
+          <p className="text-[var(--text-3)] text-xs uppercase tracking-wider mb-2">Ending soon</p>
+          <p className={`font-serif text-2xl ${endingSoon > 0 ? 'text-amber-400' : 'text-[var(--text)]'}`}>{endingSoon}</p>
+          <p className="text-[var(--text-3)] text-xs mt-1">end date within a month</p>
+        </div>
+        <div className="bg-[var(--surface)] border border-[var(--border-color)] rounded p-4">
           <p className="text-[var(--text-3)] text-xs uppercase tracking-wider mb-2">Members</p>
-          <p className="text-[var(--text)] font-serif text-2xl">{rows.length}</p>
-          <p className="text-[var(--text-3)] text-xs mt-1">{rows.filter((r) => r.tracked).length} with billing set up</p>
+          <p className="text-[var(--text)] font-serif text-2xl">{current.length}</p>
+          <p className="text-[var(--text-3)] text-xs mt-1">{current.filter((r) => r.tracked).length} with billing set up</p>
         </div>
       </div>
 
       <div className="h-px bg-gradient-to-r from-transparent via-[#C9A227]/40 to-transparent mb-6" />
 
-      {/* Table */}
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-[var(--text-3)] text-[10px] uppercase tracking-wider border-b border-[var(--border-color)]">
-              <th className="text-left font-medium py-2 pr-4">Member</th>
-              <th className="text-left font-medium py-2 pr-4">Membership</th>
-              <th className="text-left font-medium py-2 pr-4">Schedule</th>
-              <th className="text-left font-medium py-2 pr-4">Amount</th>
-              <th className="text-left font-medium py-2 pr-4">Due day</th>
-              <th className="text-left font-medium py-2 pr-4">Next due</th>
-              <th className="text-right font-medium py-2 pr-4">Outstanding</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ m, b, outstanding, overdue, nextDue, tracked }) => {
-              const cur = b?.currency ?? 'USD'
-              return (
-                <tr key={m.id} className="border-b border-[var(--border-color)]/50 hover:bg-[var(--surface)] transition-colors">
-                  <td className="py-3 pr-4">
-                    <Link href={`/admin/member/${m.id}`} className="text-[var(--text)] hover:text-[#C9A227] transition-colors">
-                      {m.name}
-                    </Link>
-                    {m.cohort && <span className="block text-[var(--text-4)] text-[10px]">{m.cohort}</span>}
-                  </td>
-                  <td className="py-3 pr-4">
-                    {b ? (
-                      <span className={`text-[10px] uppercase tracking-wider border rounded px-1.5 py-0.5 ${MEMBERSHIP_BADGE[b.membership_status] ?? 'text-[var(--text-3)] border-[var(--border-color)]'}`}>
-                        {b.membership_status}
-                      </span>
-                    ) : (
-                      <span className="text-[var(--text-4)] text-xs">—</span>
-                    )}
-                    {b?.membership_end && (
-                      <span className="block text-[var(--text-4)] text-[10px] mt-0.5">ends {fmtDate(b.membership_end)}</span>
-                    )}
-                  </td>
-                  <td className="py-3 pr-4 text-[var(--text-2)]">{b ? SCHEDULE_LABEL[b.schedule] ?? b.schedule : '—'}</td>
-                  <td className="py-3 pr-4 text-[var(--text-2)]">{b?.amount != null ? money(Number(b.amount), cur) : '—'}</td>
-                  <td className="py-3 pr-4 text-[var(--text-2)]">{b?.due_day ?? '—'}</td>
-                  <td className="py-3 pr-4 text-[var(--text-2)]">{nextDue ? fmtDate(nextDue) : '—'}</td>
-                  <td className="py-3 pr-4 text-right">
-                    {!tracked ? (
-                      <span className="text-[var(--text-4)] text-xs">not tracked</span>
-                    ) : outstanding > 0 ? (
-                      <span className={overdue ? 'text-[#CC1F1F] font-medium' : 'text-yellow-400'}>
-                        {money(outstanding, cur)}
-                        {overdue && <span className="block text-[10px] uppercase tracking-wider">overdue</span>}
-                      </span>
-                    ) : (
-                      <span className="text-green-400">Paid up</span>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={7} className="py-8 text-center text-[var(--text-3)] text-sm">No members yet.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <Table list={current} isPast={false} />
 
-      <p className="text-[var(--text-4)] text-xs mt-6">
-        Click a member to edit their billing and record payments. Totals assume USD.
+      <p className="text-[var(--text-4)] text-xs mt-4">
+        Click a member to edit their billing and record payments. End date = start + plan length + bonus months
+        (+1 mo = Gogo&apos;s January 2027 break). Adriana gets an email one month before each end date.
       </p>
+
+      {past.length > 0 && (
+        <div className="mt-12">
+          <h2 className="text-[var(--text)] font-serif text-2xl mb-1">Past members</h2>
+          <p className="text-[var(--text-3)] text-xs mb-4">Graduated or cancelled, with their payment history from the Active Members sheet.</p>
+          <Table list={past} isPast />
+        </div>
+      )}
     </div>
   )
 }

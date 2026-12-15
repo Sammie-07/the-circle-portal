@@ -35,6 +35,10 @@
     {
       "path": "/api/cron/surveys",
       "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/cron/membership-ending",
+      "schedule": "15 14 * * *"
     }
   ]
 }

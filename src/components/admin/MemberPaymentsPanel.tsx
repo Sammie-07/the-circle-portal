@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import DateField from '@/components/shared/DateField'
 import { toast } from '@/lib/toast'
+import { computeMembershipEnd } from '@/lib/membership'
 
 interface Billing {
   member_id: string
@@ -14,8 +15,11 @@ interface Billing {
   term_months: number | null
   membership_start: string | null
   membership_end: string | null
-  membership_status: 'active' | 'paused' | 'cancelled'
+  membership_status: 'active' | 'paused' | 'cancelled' | 'completed'
   notes: string | null
+  extension_months: number | null
+  extension_note: string | null
+  contract_total: number | string | null
 }
 
 interface Payment {
@@ -39,8 +43,11 @@ interface BillingForm {
   term_months: string
   membership_start: string
   membership_end: string
-  membership_status: 'active' | 'paused' | 'cancelled'
+  membership_status: 'active' | 'paused' | 'cancelled' | 'completed'
   notes: string
+  extension_months: string
+  extension_note: string
+  contract_total: string
 }
 
 interface PaymentForm {
@@ -64,6 +71,9 @@ const EMPTY_BILLING: BillingForm = {
   membership_end: '',
   membership_status: 'active',
   notes: '',
+  extension_months: '0',
+  extension_note: '',
+  contract_total: '',
 }
 
 const EMPTY_PAYMENT: PaymentForm = {
@@ -105,6 +115,9 @@ function nextDueFromBilling(b: Billing | null): { date: string; amount: number |
     const start = new Date(b.membership_start + 'T00:00:00')
     next = new Date(today.getFullYear(), start.getMonth(), start.getDate())
     if (next < today) next = new Date(today.getFullYear() + 1, start.getMonth(), start.getDate())
+    // A 12-month plan has exactly one annual payment; bonus months don't add another.
+    const years = next.getFullYear() - start.getFullYear()
+    if (years >= Math.max(1, Math.ceil((b.term_months || 12) / 12))) return null
   } else {
     // monthly — pay on `due_day` each month (default 1st)
     const wantedDay = b.due_day ? Math.min(Math.max(Number(b.due_day), 1), 31) : 1
@@ -174,6 +187,9 @@ export default function MemberPaymentsPanel({ memberId, programStart }: { member
             membership_end: b.membership_end ?? '',
             membership_status: b.membership_status ?? 'active',
             notes: b.notes ?? '',
+            extension_months: String(b.extension_months ?? 0),
+            extension_note: b.extension_note ?? '',
+            contract_total: b.contract_total === null || b.contract_total === undefined ? '' : String(b.contract_total),
           })
         }
       }
@@ -273,6 +289,9 @@ export default function MemberPaymentsPanel({ memberId, programStart }: { member
           membership_end: billingForm.membership_end || null,
           membership_status: billingForm.membership_status,
           notes: billingForm.notes,
+          extension_months: billingForm.extension_months === '' ? 0 : billingForm.extension_months,
+          extension_note: billingForm.extension_note,
+          contract_total: billingForm.contract_total === '' ? null : billingForm.contract_total,
         }),
       })
       const data = await res.json()
@@ -360,6 +379,15 @@ export default function MemberPaymentsPanel({ memberId, programStart }: { member
     }
   }
 
+  // Start, plan length or bonus months changed → recompute the end date.
+  function updatePlan(patch: Partial<BillingForm>) {
+    setBillingForm((f) => {
+      const next = { ...f, ...patch }
+      const end = computeMembershipEnd(next.membership_start, Number(next.term_months) || 12, Number(next.extension_months) || 0)
+      return end ? { ...next, membership_end: end } : next
+    })
+  }
+
   const [generating, setGenerating] = useState(false)
   async function generateSchedule() {
     if (!confirm('Create the payment due rows from the billing plan above? Existing rows are kept; only missing due dates are added.')) return
@@ -402,6 +430,7 @@ export default function MemberPaymentsPanel({ memberId, programStart }: { member
       active: 'text-green-400 border-green-400/40',
       paused: 'text-yellow-400 border-yellow-400/40',
       cancelled: 'text-[#CC1F1F] border-[#CC1F1F]/40',
+      completed: 'text-[#C9A227] border-[#C9A227]/40',
     }
     return map[status] ?? 'text-[var(--text-3)] border-[var(--border-color)]'
   }
@@ -480,7 +509,7 @@ export default function MemberPaymentsPanel({ memberId, programStart }: { member
                 <label className={labelClass}>Plan length</label>
                 <select
                   value={billingForm.term_months}
-                  onChange={(e) => setBillingForm((f) => ({ ...f, term_months: e.target.value }))}
+                  onChange={(e) => updatePlan({ term_months: e.target.value })}
                   className={inputClass}
                 >
                   <option value="12">12 months (1 year)</option>
@@ -494,12 +523,13 @@ export default function MemberPaymentsPanel({ memberId, programStart }: { member
                 <label className={labelClass}>Membership Status</label>
                 <select
                   value={billingForm.membership_status}
-                  onChange={(e) => setBillingForm((f) => ({ ...f, membership_status: e.target.value as 'active' | 'paused' | 'cancelled' }))}
+                  onChange={(e) => setBillingForm((f) => ({ ...f, membership_status: e.target.value as BillingForm['membership_status'] }))}
                   className={inputClass}
                 >
                   <option value="active">Active</option>
                   <option value="paused">Paused</option>
                   <option value="cancelled">Cancelled</option>
+                  <option value="completed">Completed</option>
                 </select>
               </div>
               <div>
@@ -535,20 +565,54 @@ export default function MemberPaymentsPanel({ memberId, programStart }: { member
                   className={inputClass}
                 />
               </div>
-              <div></div>
               <div>
-                <label className={labelClass}>Payment Start</label>
-                <DateField
-                  value={billingForm.membership_start}
-                  onChange={(v) => setBillingForm((f) => ({ ...f, membership_start: v }))}
+                <label className={labelClass}>Contract total</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={billingForm.contract_total}
+                  onChange={(e) => setBillingForm((f) => ({ ...f, contract_total: e.target.value }))}
+                  placeholder="e.g. 36000"
                   className={inputClass}
                 />
               </div>
               <div>
-                <label className={labelClass}>Payment End</label>
+                <label className={labelClass}>Start date</label>
+                <DateField
+                  value={billingForm.membership_start}
+                  onChange={(v) => updatePlan({ membership_start: v })}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Bonus months</label>
+                <select
+                  value={billingForm.extension_months}
+                  onChange={(e) => updatePlan({ extension_months: e.target.value })}
+                  className={inputClass}
+                >
+                  {[0, 1, 2, 3].map((n) => (
+                    <option key={n} value={String(n)}>{n === 0 ? 'None' : `+${n} month${n === 1 ? '' : 's'}`}</option>
+                  ))}
+                </select>
+                <p className="text-[var(--text-4)] text-[10px] mt-1">Added to the end date only; payments stay the same.</p>
+              </div>
+              <div>
+                <label className={labelClass}>End date</label>
                 <DateField
                   value={billingForm.membership_end}
                   onChange={(v) => setBillingForm((f) => ({ ...f, membership_end: v }))}
+                  className={inputClass}
+                />
+                <p className="text-[var(--text-4)] text-[10px] mt-1">Start + plan length + bonus months. Adriana gets an email one month before.</p>
+              </div>
+              <div>
+                <label className={labelClass}>Bonus months reason</label>
+                <input
+                  value={billingForm.extension_note}
+                  onChange={(e) => setBillingForm((f) => ({ ...f, extension_note: e.target.value }))}
+                  placeholder="e.g. January 2027 break"
                   className={inputClass}
                 />
               </div>

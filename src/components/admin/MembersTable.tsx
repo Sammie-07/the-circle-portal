@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { fmtFullDate, daysBetween, todayET } from '@/lib/membership'
 
 interface MemberRow {
   id: string
@@ -15,6 +16,11 @@ interface MemberRow {
   attendance_rate: number | null
   homework_rate: number | null
   last_active: string | null
+  start_date: string | null
+  end_date: string | null
+  extension_months: number
+  extension_note: string | null
+  billing_status: string | null
 }
 
 // Health = a single readable signal combining attendance and homework, so the
@@ -31,11 +37,29 @@ function healthInfo(attendance: number | null, homework: number | null) {
 // Status reflects TWO things: membership state (active/paused/graduated) and,
 // for active members, whether they've actually been sent their login invite.
 // A member created but not yet invited shows "Not invited", not "Active".
-function statusInfo(status: string, invitedAt: string | null) {
+function statusInfo(status: string, invitedAt: string | null, billingStatus: string | null) {
+  if (billingStatus === 'cancelled' && status !== 'active') return { label: 'Cancelled', cls: 'bg-red-500/10 text-red-400 border border-red-500/25' }
   if (status === 'graduated') return { label: 'Graduated', cls: 'bg-[#C9A227]/10 text-[#C9A227] border border-[#C9A227]/25' }
   if (status === 'inactive') return { label: 'Paused', cls: 'bg-red-500/10 text-red-400 border border-red-500/25' }
   if (invitedAt) return { label: 'Active', cls: 'bg-green-500/10 text-green-400 border border-green-500/25' }
   return { label: 'Not invited', cls: 'bg-amber-500/10 text-amber-400 border border-amber-500/30' }
+}
+
+function EndDateCell({ member }: { member: MemberRow }) {
+  if (!member.end_date) return <span className="text-[var(--text-4)]">—</span>
+  const days = daysBetween(todayET(), member.end_date)
+  const soon = member.status === 'active' && days >= 0 && days <= 31
+  return (
+    <span className="whitespace-nowrap">
+      {fmtFullDate(member.end_date)}
+      {member.extension_months > 0 && (
+        <span title={member.extension_note ?? undefined} className="ml-1.5 text-[10px] text-[#C9A227] border border-[#C9A227]/30 rounded px-1 py-px">
+          +{member.extension_months} mo
+        </span>
+      )}
+      {soon && <span className="block text-[10px] text-amber-400">ends in {days} day{days === 1 ? '' : 's'}</span>}
+    </span>
+  )
 }
 
 export default function MembersTable({ members }: { members: MemberRow[] }) {
@@ -50,12 +74,13 @@ export default function MembersTable({ members }: { members: MemberRow[] }) {
 
   return (
     <div className="border border-[var(--border-color)] rounded overflow-x-auto">
-      <table className="w-full text-sm min-w-[640px]">
+      <table className="w-full text-sm min-w-[820px]">
         <thead>
           <tr className="border-b border-[var(--border-color)] bg-[var(--surface-2)]">
             <th className="text-left px-5 py-3 text-[var(--text-3)] text-xs uppercase tracking-wider font-normal">Member</th>
             <th className="text-left px-4 py-3 text-[var(--text-3)] text-xs uppercase tracking-wider font-normal">Status</th>
-            <th className="text-left px-4 py-3 text-[var(--text-3)] text-xs uppercase tracking-wider font-normal">Cohort</th>
+            <th className="text-left px-4 py-3 text-[var(--text-3)] text-xs uppercase tracking-wider font-normal">Start</th>
+            <th className="text-left px-4 py-3 text-[var(--text-3)] text-xs uppercase tracking-wider font-normal">End</th>
             <th className="text-left px-4 py-3 text-[var(--text-3)] text-xs uppercase tracking-wider font-normal">Attendance</th>
             <th className="text-left px-4 py-3 text-[var(--text-3)] text-xs uppercase tracking-wider font-normal">Homework</th>
             <th className="text-left px-4 py-3 text-[var(--text-3)] text-xs uppercase tracking-wider font-normal">Health</th>
@@ -74,12 +99,15 @@ export default function MembersTable({ members }: { members: MemberRow[] }) {
               </td>
               <td className="px-4 py-4">
                 {(() => {
-                  const s = statusInfo(member.status, member.invited_at)
+                  const s = statusInfo(member.status, member.invited_at, member.billing_status)
                   return <span className={`text-xs px-2 py-0.5 rounded-sm whitespace-nowrap ${s.cls}`}>{s.label}</span>
                 })()}
               </td>
+              <td className="px-4 py-4 text-[var(--text-2)] text-xs whitespace-nowrap">
+                {fmtFullDate(member.start_date)}
+              </td>
               <td className="px-4 py-4 text-[var(--text-2)] text-xs">
-                {member.cohort ?? '—'}
+                <EndDateCell member={member} />
               </td>
               <td className="px-4 py-4">
                 <div className="flex items-center gap-2">

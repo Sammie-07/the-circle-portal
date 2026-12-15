@@ -146,6 +146,7 @@ self-authenticating routes it exempts: `/b/`, `/r/`, `/checkin/`, `/api/ghl/`, `
 | `task-reminders` | `0 14 * * *` (daily ~9–10am ET) | One bundled email per member of tasks near deadline (3 days before → 3 after) |
 | `tuesday-digest` | `0 13 * * 2` (Tue 9am ET) | AI narrative recap of each real member's past week to Gogo+admins, before office hours |
 | `payment-reminders` | `30 13 * * *` (daily 9:30am ET) | Emails admins about member payments due today (+ still-unpaid overdue) so they check Stripe & update the portal |
+| `membership-ending` | `15 14 * * *` (daily ~10:15am ET) | One month before each active member's end date, emails Adriana (`app_settings.membership_end_notify_emails`) with name, phone, start/end so she can text them. Once per end date (`member_billing.end_reminder_sent_for`). `?dry=1` previews. |
 
 ## 7. Environment variables
 
@@ -170,6 +171,24 @@ script unsets `ANTHROPIC_API_KEY` so AI fails loud locally instead of spending t
 ## 9. Changelog
 
 Every code change is recorded here, newest first.
+
+### 2026-12-15
+- **Membership start/end dates, January break, end-of-membership alerts, sheet import.**
+  - Circle Members table and Payments tab show Start and End (exact day). End = start + plan length +
+    bonus months (`member_billing.extension_months`, `extension_note`); a "+1 mo" tag marks the bonus and
+    "ends in N days" shows inside the final month. Helpers in `src/lib/membership.ts`.
+  - All current members got +1 month for Gogo's January 2027 break (payments unchanged: they still pay
+    in January). Payment generator and next-due now count payments from `term_months` only, so bonus
+    months never add a payment.
+  - New cron `membership-ending` emails Adriana one month before each end date (see §6).
+  - Payments tab: Plan, Contract total (`member_billing.contract_total`), Paid to date, Ending soon, and a
+    Past members section. New billing status `completed`.
+  - Member page: Membership card (start/end/plan/bonus) and an "Onboarding & files" panel
+    (`members.onboarding` jsonb checklist, `focus_goal`, `disc`, `drive_folder_url`, `notes_doc_url`).
+  - Imported from the "Active Members" sheet: Rachel's start date, Allison's $30,000 PIF payment,
+    contract totals, onboarding checklists/goals, and 11 past members as Graduated (no login, no emails)
+    with plan, dates and payment history. Graduated members stay off Progress and Homework pages and out
+    of the roster counts.
 
 ### 2026-12-10
 - **SendGrid click/open tracking off for every portal email.** The tracking redirect domain

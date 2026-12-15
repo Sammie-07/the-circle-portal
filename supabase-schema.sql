@@ -810,3 +810,25 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+
+-- 2026-12-15: membership end dates (+bonus months), contract totals, end-of-membership reminders,
+-- onboarding checklist carried over from the Active Members sheet.
+ALTER TABLE public.member_billing
+  ADD COLUMN IF NOT EXISTS extension_months integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS extension_note text,
+  ADD COLUMN IF NOT EXISTS contract_total numeric,
+  ADD COLUMN IF NOT EXISTS end_reminder_sent_for date;
+ALTER TABLE public.member_billing DROP CONSTRAINT IF EXISTS member_billing_extension_chk;
+ALTER TABLE public.member_billing ADD CONSTRAINT member_billing_extension_chk CHECK (extension_months BETWEEN 0 AND 12);
+ALTER TABLE public.member_billing DROP CONSTRAINT IF EXISTS member_billing_membership_status_check;
+ALTER TABLE public.member_billing ADD CONSTRAINT member_billing_membership_status_check
+  CHECK (membership_status = ANY (ARRAY['active','paused','cancelled','completed']));
+ALTER TABLE public.members
+  ADD COLUMN IF NOT EXISTS onboarding jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS focus_goal text,
+  ADD COLUMN IF NOT EXISTS disc text,
+  ADD COLUMN IF NOT EXISTS drive_folder_url text,
+  ADD COLUMN IF NOT EXISTS notes_doc_url text;
+INSERT INTO public.app_settings (key, value) VALUES ('membership_end_notify_emails', 'admin@gogosrealestate.com')
+ON CONFLICT (key) DO NOTHING;

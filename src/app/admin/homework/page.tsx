@@ -23,6 +23,7 @@ export default async function AdminHomeworkPage() {
       id, name, cohort, status,
       homework ( id, title, description, type, source, completed, due_date, completed_at, sort_order, created_at, notes, notes_at )
     `)
+    .neq('status', 'graduated') // past members (imported history) stay off this page
     .order('name', { ascending: true })
 
   const shaped = (members ?? []).map((m) => {

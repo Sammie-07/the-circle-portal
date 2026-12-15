@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import MembersTable from '@/components/admin/MembersTable'
 import InviteMemberButton from '@/components/admin/InviteMemberButton'
 
@@ -15,7 +16,14 @@ export default async function AdminMembersPage() {
     `)
     .order('join_date', { ascending: false })
 
+  // Start / end dates live on member_billing (admin-only RLS) — read with the service client.
+  const { data: billingRows } = await createAdminClient()
+    .from('member_billing')
+    .select('member_id, membership_start, membership_end, extension_months, extension_note, membership_status')
+  const billingBy = new Map((billingRows ?? []).map((b) => [b.member_id as string, b]))
+
   const membersWithStats = (members ?? []).map((m) => {
+    const b = billingBy.get(m.id)
     const logs = m.weekly_logs ?? []
     const total = logs.length
     const attended = logs.filter((l: { showed_up: boolean }) => l.showed_up).length
@@ -31,6 +39,11 @@ export default async function AdminMembersPage() {
       attendance_rate: total > 0 ? Math.round((attended / total) * 100) : null,
       homework_rate: taskTotal > 0 ? Math.round((tasksDone / taskTotal) * 100) : null,
       last_active: logs[0]?.week_of ?? null,
+      start_date: (b?.membership_start as string | null) ?? m.join_date ?? null,
+      end_date: (b?.membership_end as string | null) ?? null,
+      extension_months: (b?.extension_months as number | null) ?? 0,
+      extension_note: (b?.extension_note as string | null) ?? null,
+      billing_status: (b?.membership_status as string | null) ?? null,
     }
   })
 
@@ -38,7 +51,11 @@ export default async function AdminMembersPage() {
   // created but not yet invited are counted separately as "Awaiting Invite".
   const active = membersWithStats.filter(m => m.status === 'active' && m.invited_at).length
   const awaitingInvite = membersWithStats.filter(m => m.status === 'active' && !m.invited_at).length
-  const total = membersWithStats.length
+  const current = membersWithStats.filter(m => m.status !== 'graduated')
+  const past = membersWithStats
+    .filter(m => m.status === 'graduated')
+    .sort((a, b) => (b.end_date ?? '').localeCompare(a.end_date ?? ''))
+  const total = current.length
 
   return (
     <div className="p-4 sm:p-8">
@@ -57,8 +74,8 @@ export default async function AdminMembersPage() {
           { label: 'Active (invited)', value: active },
           { label: 'Awaiting Invite', value: awaitingInvite },
           { label: 'Total Enrolled', value: total },
-          { label: 'Avg Attendance', value: membersWithStats.length > 0
-            ? `${Math.round(membersWithStats.filter(m => m.attendance_rate !== null).reduce((a, m) => a + (m.attendance_rate ?? 0), 0) / Math.max(membersWithStats.filter(m => m.attendance_rate !== null).length, 1))}%`
+          { label: 'Avg Attendance', value: current.length > 0
+            ? `${Math.round(current.filter(m => m.attendance_rate !== null).reduce((a, m) => a + (m.attendance_rate ?? 0), 0) / Math.max(current.filter(m => m.attendance_rate !== null).length, 1))}%`
             : '—'
           },
         ].map((stat) => (
@@ -71,7 +88,15 @@ export default async function AdminMembersPage() {
 
       <div className="h-px bg-gradient-to-r from-transparent via-[#C9A227]/40 to-transparent mb-8" />
 
-      <MembersTable members={membersWithStats} />
+      <MembersTable members={current} />
+
+      {past.length > 0 && (
+        <div className="mt-12">
+          <h2 className="text-[var(--text)] font-serif text-2xl mb-1">Past members</h2>
+          <p className="text-[var(--text-3)] text-xs mb-4">{past.length} graduated or cancelled. No login and no emails.</p>
+          <MembersTable members={past} />
+        </div>
+      )}
     </div>
   )
 }
