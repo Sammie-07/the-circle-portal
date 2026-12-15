@@ -173,6 +173,9 @@ script unsets `ANTHROPIC_API_KEY` so AI fails loud locally instead of spending t
 Every code change is recorded here, newest first.
 
 ### 2026-12-15
+- **Renewal popup opens automatically only for Adri.** `GET /api/admin/membership-ending` now returns
+  `isRecipient` (logged-in staff email is in `app_settings.membership_end_notify_emails`, default
+  admin@). Other staff see it only via the bell. Members never see any of it (admin-only layout/API).
 - **Member profile tabs + in-portal renewal popup.**
   - Admin member page (`/admin/member/[id]`) is now tabbed: Homework, Weekly Logs, Reports, Blueprint,
     Clarity Calls, Onboarding, Documents, Membership & Payments (`MemberTabs`). Active tab lives in the

@@ -7,6 +7,7 @@ export const runtime = 'nodejs'
 
 // Same staff roles that can open /admin (see src/app/admin/layout.tsx).
 const STAFF = new Set(['owner', 'admin', 'manager', 'support'])
+const DEFAULT_RECIPIENTS = ['admin@gogosrealestate.com'] // same default as the cron
 
 async function requireStaff() {
   const supabase = await createClient()
@@ -21,9 +22,16 @@ type MemberRef = { id: string; name: string; phone: string | null; email: string
 // GET /api/admin/membership-ending — active members inside the final month before
 // their end date, with this end date's renewal status (null = nobody has reached out yet).
 export async function GET() {
-  if (!(await requireStaff())) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const user = await requireStaff()
+  if (!user) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const db = createAdminClient()
   const today = todayET()
+
+  // The popup opens by itself only for the people who get the membership-ending
+  // email (Adri by default). Other staff can still open it from the bell.
+  const { data: setting } = await db.from('app_settings').select('value').eq('key', 'membership_end_notify_emails').maybeSingle()
+  const recipients = String(setting?.value ?? '').toLowerCase().split(/[,\s]+/).filter(Boolean)
+  const isRecipient = (recipients.length ? recipients : DEFAULT_RECIPIENTS).includes((user.email ?? '').toLowerCase())
 
   const { data, error } = await db
     .from('member_billing')
@@ -52,7 +60,7 @@ export async function GET() {
       renewalStatus: r.renewal_status_for === r.membership_end ? (r.renewal_status as RenewalStatus | null) : null,
     }))
 
-  return NextResponse.json({ today, members })
+  return NextResponse.json({ today, members, isRecipient })
 }
 
 // POST /api/admin/membership-ending — record the renewal conversation for a member's

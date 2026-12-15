@@ -27,7 +27,8 @@ function smsHref(phone: string, firstName: string, end: string): string {
   return `sms:${digits}?&body=${encodeURIComponent(body)}`
 }
 
-// Staff popup: members in the final month before their end date that nobody has
+// Popup for Adri (the membership-ending email recipients; other staff can open
+// it from the bell). Never shown to members. Lists members in the final month before their end date that nobody has
 // reached out to yet. Marking Texted / Renewing / Not renewing clears them (saved
 // per end date on member_billing); "Remind me tomorrow" hides it for the day.
 export default function MembershipEndingPopup() {
@@ -41,13 +42,14 @@ export default function MembershipEndingPopup() {
   const load = useCallback(() => {
     fetch('/api/admin/membership-ending')
       .then((r) => (r.ok ? r.json() : { members: [] }))
-      .then((d: { members?: EndingMember[] }) => {
+      .then((d: { members?: EndingMember[]; isRecipient?: boolean }) => {
         const all = d.members ?? []
         setMembers(all)
         const pending = all.filter((m) => !m.renewalStatus)
         let snoozed = false
         try { snoozed = localStorage.getItem(SNOOZE_KEY) === todayETClient() } catch { /* private mode */ }
-        if (pending.length > 0 && !snoozed) setOpen(true)
+        // Only Adri (the membership-ending email recipients) gets it automatically.
+        if (d.isRecipient && pending.length > 0 && !snoozed) setOpen(true)
       })
       .catch(() => {})
   }, [])
