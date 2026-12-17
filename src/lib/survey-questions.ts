@@ -8,7 +8,8 @@
 // `direction` drives the admin progress indicators:
 //   up_good   — a rise is progress (income, closings, credit, ...)
 //   down_good — a fall is progress (debt)
-//   neutral   — context only, no good/bad arrow (hours, price range, takeaway)
+//   neutral   — context only, no good/bad colour (hours, avg sale price, takeaway);
+//               neutral dollar amounts still get a grey up/down arrow
 //
 // `baselineKey` maps to a field on the intake application (applications.data) so
 // month one can compare against where the member started. Only credit score and
@@ -20,7 +21,7 @@ export type SurveyInputType =
   | 'integer' // whole count
   | 'number' // decimal allowed (e.g. hours)
   | 'boolean' // yes / no
-  | 'text' // short free text (e.g. price range)
+  | 'text' // short free text
   | 'longtext' // paragraph
 
 export type SurveyDirection = 'up_good' | 'down_good' | 'neutral'
@@ -45,7 +46,9 @@ export const SURVEY_QUESTIONS: SurveyQuestion[] = [
   { key: 'total_income', section: 'Income & Production', label: 'What was your total income last month?', type: 'currency', direction: 'up_good' },
   { key: 'income_sources', label: 'How many sources of income do you currently have?', type: 'integer', direction: 'up_good' },
   { key: 'closings', label: 'How many home sales (closings) did you complete last month?', type: 'integer', direction: 'up_good' },
-  { key: 'avg_price_range', label: 'What was the average price range of the homes you sold last month?', type: 'text', direction: 'neutral', hint: 'e.g. $300k-$500k' },
+  // Key kept as avg_price_range so past answers stay attached; it's a dollar amount
+  // since Dec 2026 (it was free text, which couldn't be tracked month to month).
+  { key: 'avg_price_range', label: 'What was the average sale price of the homes you sold last month?', type: 'currency', direction: 'neutral', hint: 'One dollar amount, e.g. 450000. Enter 0 if you had no closings.' },
 
   // ── Real Estate Portfolio ──
   { key: 'real_estate_properties', section: 'Real Estate Portfolio', label: 'If you invest in real estate, how many properties do you currently own?', type: 'integer', direction: 'up_good' },

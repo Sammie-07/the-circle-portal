@@ -172,6 +172,23 @@ script unsets `ANTHROPIC_API_KEY` so AI fails loud locally instead of spending t
 
 Every code change is recorded here, newest first.
 
+### 2026-12-17
+- **Members: My Progress page + edit submitted check-ins** (asked for by Adriana; Kate found it hard
+  to fill the survey without seeing last month).
+  - New `/dashboard/progress` ("My Progress" in the member sidebar): latest headline numbers vs the
+    month before, a month-by-month table with green/red progress arrows, and every submitted check-in
+    (newest first) with all answers incl. reflections.
+  - "Edit answers" on any submitted month (`PATCH /api/surveys/me` with `{ edit: true, periodMonth }`):
+    every required answer still needed, stays complete, keeps its submitted date, sets new
+    `survey_responses.edited_at`. Hidden in admin "view as member" preview. Admin Progress table shows
+    "Edited by member <date>" under the month.
+  - A late draft autosave can no longer turn a submitted check-in back into a draft.
+  - Submit celebration copy now points members to My Progress for typos.
+- **Avg price question is now a dollar amount** (Gogo). `avg_price_range` (key unchanged) is type
+  `currency`, label "average sale price", hint "Enter 0 if you had no closings". 22 past answers
+  converted to numbers; 6 ranges/"various" left as written (members can fix via Edit). Originals in
+  `survey_avg_price_backup`. Neutral dollar metrics now show a grey up/down arrow.
+
 ### 2026-12-15
 - **Renewal popup opens automatically only for Adri.** `GET /api/admin/membership-ending` now returns
   `isRecipient` (logged-in staff email is in `app_settings.membership_end_notify_emails`, default

@@ -11,6 +11,7 @@ interface RawResponse {
   answers: SurveyAnswers
   status: string
   completed_at: string | null
+  edited_at: string | null
 }
 
 export default async function AdminProgressPage() {
@@ -20,7 +21,7 @@ export default async function AdminProgressPage() {
     .from('members')
     .select(`
       id, name, email, status, is_internal,
-      survey_responses ( period_month, answers, status, completed_at )
+      survey_responses ( period_month, answers, status, completed_at, edited_at )
     `)
     .neq('status', 'graduated') // past members (imported history) stay off this page
     .order('name', { ascending: true })
@@ -44,6 +45,7 @@ export default async function AdminProgressPage() {
           periodMonth: r.period_month,
           answers: r.answers ?? {},
           completedAt: r.completed_at,
+          editedAt: r.edited_at,
         }))
       const baseline = baselineFromApplication(appByEmail.get(String(m.email).trim().toLowerCase()))
       return {

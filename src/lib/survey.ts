@@ -122,9 +122,10 @@ export function indicatorFor(
   previous: unknown
 ): CellIndicator {
   const q = SURVEY_QUESTION_BY_KEY[key]
-  if (!q || q.direction === 'neutral' || q.type === 'text' || q.type === 'longtext') {
-    return { trend: 'none', good: null }
-  }
+  if (!q || q.type === 'text' || q.type === 'longtext') return { trend: 'none', good: null }
+  // Neutral metrics get no arrow, except dollar amounts (avg sale price), which
+  // show a grey up/down so the trend is visible without calling it good or bad.
+  if (q.direction === 'neutral' && q.type !== 'currency') return { trend: 'none', good: null }
   const cur = toNum(current)
   const prev = toNum(previous)
   if (cur === null || prev === null) return { trend: 'none', good: null }
@@ -133,7 +134,7 @@ export function indicatorFor(
   if (diff === 0) return { trend: 'flat', good: null }
 
   const trend: Trend = diff > 0 ? 'up' : 'down'
-  const good = q.direction === 'up_good' ? diff > 0 : diff < 0
+  const good = q.direction === 'neutral' ? null : q.direction === 'up_good' ? diff > 0 : diff < 0
 
   let deltaLabel: string
   if (q.type === 'currency') {

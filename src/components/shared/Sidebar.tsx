@@ -40,6 +40,7 @@ const memberNav: NavItem[] = [
   { href: '/dashboard', label: 'My Dashboard', icon: LayoutDashboard },
   { href: '/dashboard/homework', label: 'My Homework', icon: SquareCheck },
   { href: '/dashboard/blueprint', label: 'My Blueprint', icon: Compass },
+  { href: '/dashboard/progress', label: 'My Progress', icon: TrendingUp },
   { href: '/dashboard/reports', label: 'My Reports', icon: FileText },
   { href: '/dashboard/calls', label: 'My Calls', icon: Video },
   { href: '/dashboard/documents', label: 'My Documents', icon: Folder },

@@ -186,9 +186,9 @@ export default function SurveyGate({ preview = false, onClose }: { preview?: boo
             That is a wrap on this month.
           </h2>
           <p style={{ color: 'var(--text-2, #AAAAAA)', fontSize: 15, lineHeight: 1.7, margin: '0 auto 28px', maxWidth: 420 }}>
-            Your numbers are locked in. Every month you do this, the picture of how far you have come
+            Your numbers are saved. Every month you do this, the picture of how far you have come
             gets clearer. Most people never measure their growth. You just did, and future you will
-            thank you for it. See you next month.
+            thank you for it. Spot a typo? You can review or edit your answers anytime under My Progress.
           </p>
           <button
             onClick={finish}
@@ -346,7 +346,7 @@ export default function SurveyGate({ preview = false, onClose }: { preview?: boo
   )
 }
 
-function QuestionInput({
+export function QuestionInput({
   q,
   value,
   onChange,
@@ -453,7 +453,8 @@ function QuestionInput({
         inputMode={q.type === 'number' ? 'decimal' : 'numeric'}
         min={0}
         step={q.type === 'number' ? '0.5' : '1'}
-        value={value === null || value === undefined || value === '' ? '' : Number(value)}
+        // Older answers may be text (e.g. "365K"); show those as blank so the member re-enters a number.
+        value={value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? '' : Number(value)}
         onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
         style={{ ...baseInput, paddingLeft: isCurrency ? 24 : 12 }}
         placeholder="0"

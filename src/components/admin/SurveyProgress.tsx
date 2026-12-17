@@ -8,6 +8,7 @@ interface MemberResponse {
   periodMonth: string
   answers: SurveyAnswers
   completedAt: string | null
+  editedAt?: string | null
 }
 interface Member {
   id: string
@@ -105,10 +106,10 @@ export default function SurveyProgress({ members }: { members: Member[] }) {
   // Columns = optional intake baseline + each completed month (oldest → newest).
   const columns = useMemo(() => {
     if (!selected) return []
-    const cols: Array<{ label: string; answers: SurveyAnswers; isBaseline: boolean; filled: string | null }> = []
+    const cols: Array<{ label: string; answers: SurveyAnswers; isBaseline: boolean; filled: string | null; edited?: string | null }> = []
     if (selected.baseline) cols.push({ label: 'Intake', answers: selected.baseline, isBaseline: true, filled: null })
     for (const r of selected.responses) {
-      cols.push({ label: monthShort(r.periodMonth), answers: r.answers, isBaseline: false, filled: filledOn(r.completedAt) })
+      cols.push({ label: monthShort(r.periodMonth), answers: r.answers, isBaseline: false, filled: filledOn(r.completedAt), edited: filledOn(r.editedAt) })
     }
     return cols
   }, [selected])
@@ -134,7 +135,7 @@ export default function SurveyProgress({ members }: { members: Member[] }) {
 
   // Reflection columns = each completed month, oldest → newest (no intake, which
   // never captured written answers).
-  const reflectionCols = selected ? selected.responses.map((r) => ({ periodMonth: r.periodMonth, answers: r.answers, filled: filledOn(r.completedAt) })) : []
+  const reflectionCols = selected ? selected.responses.map((r) => ({ periodMonth: r.periodMonth, answers: r.answers, filled: filledOn(r.completedAt), edited: filledOn(r.editedAt) })) : []
   const hasReflections = reflectionCols.some((c) => reflectionQs.some((q) => {
     const v = c.answers[q.key]
     return typeof v === 'string' && v.trim() !== ''
@@ -333,6 +334,7 @@ export default function SurveyProgress({ members }: { members: Member[] }) {
                               c.label
                             )}
                             {c.filled && <div className="text-[10px] font-normal text-[var(--text-3)] mt-0.5">Filled {c.filled}</div>}
+                            {c.edited && <div className="text-[10px] font-normal text-[var(--gold-text)] mt-0.5">Edited by member {c.edited}</div>}
                           </th>
                         )
                       })}
@@ -358,7 +360,7 @@ export default function SurveyProgress({ members }: { members: Member[] }) {
                             >
                               <span className={has ? 'text-[var(--text)]' : 'text-[var(--text-3)]'}>{fmtValue(q.key, val)}</span>
                               {ind.trend === 'up' || ind.trend === 'down' ? (
-                                <span style={{ color: ind.good ? GREEN : RED, fontSize: 11, marginLeft: 6 }}>
+                                <span style={{ color: ind.good === null ? 'var(--text-3)' : ind.good ? GREEN : RED, fontSize: 11, marginLeft: 6 }}>
                                   {ind.trend === 'up' ? '▲' : '▼'} {ind.deltaLabel}
                                 </span>
                               ) : null}
@@ -402,6 +404,7 @@ export default function SurveyProgress({ members }: { members: Member[] }) {
                                 </span>
                               ) : monthShort(c.periodMonth)}
                               {c.filled && <div className="text-[10px] font-normal text-[var(--text-3)] mt-0.5">Filled {c.filled}</div>}
+                            {c.edited && <div className="text-[10px] font-normal text-[var(--gold-text)] mt-0.5">Edited by member {c.edited}</div>}
                             </th>
                           )
                         })}

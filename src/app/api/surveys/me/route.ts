@@ -84,7 +84,7 @@ export async function PATCH(request: Request) {
 
   if (!member) return NextResponse.json({ error: 'Member not found' }, { status: 404 })
 
-  let body: { answers?: unknown; submit?: unknown } = {}
+  let body: { answers?: unknown; submit?: unknown; edit?: unknown; periodMonth?: unknown } = {}
   try {
     body = await request.json()
   } catch {
@@ -98,14 +98,59 @@ export async function PATCH(request: Request) {
     if (q.key in incoming) answers[q.key] = incoming[q.key]
   }
 
+  const now = new Date()
+  const win = windowForMonth(now)
+  const nowIso = now.toISOString()
+
+  // EDIT a check-in the member already submitted (any month), from My Progress.
+  // Body: { edit: true, periodMonth: 'YYYY-MM-01', answers }. Only an existing
+  // complete response can be edited; it stays complete and keeps its original
+  // submitted date, and edited_at records the change for the team.
+  if (body.edit === true) {
+    const periodMonth = typeof body.periodMonth === 'string' ? body.periodMonth : ''
+    if (!/^\d{4}-\d{2}-01$/.test(periodMonth)) {
+      return NextResponse.json({ error: 'Which month are you editing?' }, { status: 400 })
+    }
+    if (!isSurveyComplete(answers)) {
+      return NextResponse.json({ error: 'Please answer every question before saving.' }, { status: 422 })
+    }
+    const { data: existing } = await supabase
+      .from('survey_responses')
+      .select('id, status')
+      .eq('member_id', member.id)
+      .eq('period_month', periodMonth)
+      .maybeSingle()
+    if (!existing || existing.status !== 'complete') {
+      return NextResponse.json({ error: 'Only a submitted check-in can be edited.' }, { status: 404 })
+    }
+    const { data: saved, error: editError } = await supabase
+      .from('survey_responses')
+      .update({ answers, edited_at: nowIso, updated_at: nowIso })
+      .eq('id', existing.id)
+      .select('answers, status, completed_at, edited_at')
+      .single()
+    if (editError) return NextResponse.json({ error: editError.message }, { status: 500 })
+    return NextResponse.json({ ok: true, ...saved })
+  }
+
   const submit = body.submit === true
   if (submit && !isSurveyComplete(answers)) {
     return NextResponse.json({ error: 'Please answer every question before submitting.' }, { status: 422 })
   }
 
-  const now = new Date()
-  const win = windowForMonth(now)
-  const nowIso = now.toISOString()
+  // A late draft autosave (e.g. a second open tab) must never turn a submitted
+  // check-in back into a draft. Edits go through the edit path above.
+  if (!submit) {
+    const { data: current } = await supabase
+      .from('survey_responses')
+      .select('status, answers')
+      .eq('member_id', member.id)
+      .eq('period_month', win.periodMonth)
+      .maybeSingle()
+    if (current?.status === 'complete') {
+      return NextResponse.json({ ok: true, status: 'complete', answers: current.answers })
+    }
+  }
 
   const row = {
     member_id: member.id,

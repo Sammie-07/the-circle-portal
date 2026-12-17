@@ -842,3 +842,13 @@ ALTER TABLE public.member_billing
 ALTER TABLE admin_notifications DROP CONSTRAINT IF EXISTS admin_notifications_type_check;
 ALTER TABLE admin_notifications ADD CONSTRAINT admin_notifications_type_check
   CHECK (type IN ('celebration','post_created','revision_submitted','membership_ending'));
+
+-- 2026-12-17: members can edit submitted check-ins; avg price becomes a dollar amount
+ALTER TABLE survey_responses ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+CREATE TABLE IF NOT EXISTS survey_avg_price_backup (
+  response_id uuid PRIMARY KEY,
+  original text,
+  backed_up_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE survey_avg_price_backup ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "admins_all_survey_avg_price_backup" ON survey_avg_price_backup FOR ALL USING (is_admin()) WITH CHECK (is_admin());
