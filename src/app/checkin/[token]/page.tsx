@@ -2,6 +2,9 @@ import { createClient } from '@supabase/supabase-js'
 import { notFound } from 'next/navigation'
 import CheckinForm from './CheckinForm'
 
+// Longer lists end with a "See N more" link to the My Homework tab.
+const MAX_OPEN_SHOWN = 15
+
 export default async function CheckinPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
 
@@ -28,17 +31,34 @@ export default async function CheckinPage({ params }: { params: Promise<{ token:
 
   if (!member) notFound()
 
-  // Get homework items due this week or overdue and not yet completed
-  // Show: all incomplete items with due_date <= end of this week, plus already-completed items for this week
-  const weekEnd = getWeekEnd(checkin.week_of)
-
-  const { data: homework } = await supabase
+  // Every open homework item, dated or not (undated items used to be left out,
+  // so members with no due dates saw an empty list week after week), plus
+  // anything already ticked off this week so it shows as done.
+  const { data: rows } = await supabase
     .from('homework')
-    .select('id, title, description, completed, due_date')
+    .select('id, title, description, completed, completed_at, due_date, sort_order, created_at')
     .eq('member_id', checkin.member_id)
-    .or(`due_date.lte.${weekEnd},completed.eq.true`)
-    .not('due_date', 'is', null)
-    .order('due_date', { ascending: true })
+
+  const weekStartMs = new Date(checkin.week_of + 'T00:00:00Z').getTime()
+  const all = rows ?? []
+  // Dated items first (soonest / most overdue on top), then undated in the
+  // same order as the My Homework tab.
+  const open = all
+    .filter((h) => !h.completed)
+    .sort((a, b) => {
+      if (a.due_date && b.due_date) return a.due_date.localeCompare(b.due_date)
+      if (a.due_date) return -1
+      if (b.due_date) return 1
+      return (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.created_at).localeCompare(String(b.created_at))
+    })
+  const doneThisWeek = all.filter(
+    (h) => h.completed && h.completed_at && new Date(h.completed_at).getTime() >= weekStartMs,
+  )
+  const shownOpen = open.slice(0, MAX_OPEN_SHOWN)
+  const homework = [...shownOpen, ...doneThisWeek].map(({ id, title, description, completed, due_date }) => ({
+    id, title, description, completed, due_date,
+  }))
+  const moreOutstanding = open.length - shownOpen.length
 
   const weekLabel = getWeekLabel(checkin.week_of)
 
@@ -47,17 +67,12 @@ export default async function CheckinPage({ params }: { params: Promise<{ token:
       token={token}
       memberName={member.name}
       weekLabel={weekLabel}
-      homework={homework ?? []}
+      homework={homework}
+      moreOutstanding={moreOutstanding}
+      today={new Date().toISOString().slice(0, 10)}
       alreadySubmitted={!!checkin.submitted_at}
     />
   )
-}
-
-function getWeekEnd(weekOf: string): string {
-  // weekOf is Monday; end of week = Sunday
-  const d = new Date(weekOf + 'T00:00:00Z')
-  d.setUTCDate(d.getUTCDate() + 6)
-  return d.toISOString().split('T')[0]
 }
 
 function getWeekLabel(weekOf: string): string {

@@ -16,9 +16,11 @@ interface CheckinFormProps {
   weekLabel: string
   homework: HomeworkItem[]
   alreadySubmitted: boolean
+  moreOutstanding: number
+  today: string // YYYY-MM-DD, for overdue labels
 }
 
-export default function CheckinForm({ token, memberName, weekLabel, homework, alreadySubmitted }: CheckinFormProps) {
+export default function CheckinForm({ token, memberName, weekLabel, homework, alreadySubmitted, moreOutstanding, today }: CheckinFormProps) {
   const [checked, setChecked] = useState<Set<string>>(
     new Set(homework.filter(h => h.completed).map(h => h.id))
   )
@@ -118,7 +120,7 @@ export default function CheckinForm({ token, memberName, weekLabel, homework, al
           {/* Homework checklist */}
           <div>
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-white font-serif text-lg">This Week&rsquo;s Tasks</h2>
+              <h2 className="text-white font-serif text-lg">Your Open Homework</h2>
               {totalCount > 0 && (
                 <span className="text-[#C9A227] text-xs">
                   {doneCount} of {totalCount} done
@@ -127,7 +129,7 @@ export default function CheckinForm({ token, memberName, weekLabel, homework, al
             </div>
 
             {homework.length === 0 ? (
-              <p className="text-[#555] text-sm">No tasks assigned for this week.</p>
+              <p className="text-[#555] text-sm">You&rsquo;re all caught up. No open homework right now.</p>
             ) : (
               <div className="space-y-3">
                 {homework.map(item => {
@@ -161,8 +163,9 @@ export default function CheckinForm({ token, memberName, weekLabel, homework, al
                           <p className="text-[#666] text-xs mt-1 leading-snug">{item.description}</p>
                         )}
                         {item.due_date && (
-                          <p className={`text-xs mt-1 ${isChecked ? 'text-[#C9A227]/60' : 'text-[#555]'}`}>
-                            Due {new Date(item.due_date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                          <p className={`text-xs mt-1 ${isChecked ? 'text-[#C9A227]/60' : item.due_date < today ? 'text-[#E06666]' : 'text-[#555]'}`}>
+                            {!isChecked && item.due_date < today ? 'Overdue · was due ' : 'Due '}
+                            {new Date(item.due_date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
                           </p>
                         )}
                       </div>
@@ -170,6 +173,18 @@ export default function CheckinForm({ token, memberName, weekLabel, homework, al
                   )
                 })}
               </div>
+            )}
+
+            {moreOutstanding > 0 && (
+              <a
+                href="/dashboard/homework"
+                target="_blank"
+                rel="noopener"
+                className="mt-3 flex items-center justify-between px-4 py-3.5 rounded-lg border border-dashed border-[#2A2A2A] text-sm text-[#C9A227] hover:border-[#C9A227]/50 transition-colors"
+              >
+                <span>See {moreOutstanding} more outstanding homework</span>
+                <span aria-hidden>→</span>
+              </a>
             )}
           </div>
 

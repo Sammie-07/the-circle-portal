@@ -1,6 +1,8 @@
 import { NO_TRACKING } from '@/lib/email'
 import { createClient } from '@supabase/supabase-js'
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { detectForMember, reconcileAchievementPostNotifications } from '@/lib/achievements'
 
 // POST — submit a weekly check-in (public, authenticated by token only)
 export async function POST(
@@ -28,24 +30,33 @@ export async function POST(
 
   const completedSet = new Set(completedIds)
 
-  // Update homework completion status for all shown tasks
-  if (shownIds.length > 0) {
-    if (completedIds.length > 0) {
-      await supabase
-        .from('homework')
-        .update({ completed: true })
-        .in('id', completedIds)
-        .eq('member_id', checkin.member_id)
-    }
-
-    const uncheckedIds = shownIds.filter(id => !completedSet.has(id))
-    if (uncheckedIds.length > 0) {
-      await supabase
-        .from('homework')
-        .update({ completed: false })
-        .in('id', uncheckedIds)
-        .eq('member_id', checkin.member_id)
-    }
+  // Compare with what's saved so only real changes are written: newly ticked
+  // items get completed_at (same as ticking them in the portal), unticked ones
+  // are reopened, and everything else is left alone.
+  const { data: shownRows } = shownIds.length
+    ? await supabase.from('homework').select('id, completed').in('id', shownIds).eq('member_id', checkin.member_id)
+    : { data: [] as { id: string; completed: boolean }[] }
+  const nowIso = new Date().toISOString()
+  const newlyDone = (shownRows ?? []).filter((h) => completedSet.has(h.id) && !h.completed).map((h) => h.id)
+  const reopened = (shownRows ?? []).filter((h) => !completedSet.has(h.id) && h.completed).map((h) => h.id)
+  if (newlyDone.length > 0) {
+    await supabase.from('homework').update({ completed: true, completed_at: nowIso })
+      .in('id', newlyDone).eq('member_id', checkin.member_id)
+  }
+  if (reopened.length > 0) {
+    await supabase.from('homework').update({ completed: false, completed_at: null })
+      .in('id', reopened).eq('member_id', checkin.member_id)
+  }
+  if (newlyDone.length > 0) {
+    // Same as completing homework in the portal: check for new achievements.
+    const memberId = checkin.member_id as string
+    after(async () => {
+      const admin = createAdminClient()
+      const awarded = await detectForMember(admin, memberId, { includeAi: false, email: true }).catch(() => [])
+      if (awarded.some((a) => a.tier === 'milestone')) {
+        await reconcileAchievementPostNotifications(admin).catch(() => {})
+      }
+    })
   }
 
   // Mark checkin submitted
@@ -83,7 +94,12 @@ export async function POST(
     const completedTasks = (homeworkItems ?? []).filter(h => completedSet.has(h.id))
     const missedTasks = (homeworkItems ?? []).filter(h => !completedSet.has(h.id))
 
-    const html = buildNotificationEmail(memberName, weekLabel, completedTasks, missedTasks, comments)
+    const { count: openNow } = await supabase
+      .from('homework').select('id', { count: 'exact', head: true })
+      .eq('member_id', checkin.member_id).eq('completed', false)
+    const notListed = Math.max(0, (openNow ?? 0) - missedTasks.length)
+
+    const html = buildNotificationEmail(memberName, weekLabel, completedTasks, missedTasks, comments, notListed)
 
     await Promise.allSettled(
       adminEmails.map(email =>
@@ -108,6 +124,10 @@ export async function POST(
   return NextResponse.json({ success: true })
 }
 
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
 function getWeekLabel(weekOf: string): string {
   const d = new Date(weekOf + 'T00:00:00Z')
   const friday = new Date(d)
@@ -120,14 +140,15 @@ function buildNotificationEmail(
   weekLabel: string,
   completedTasks: { id: string; title: string }[],
   missedTasks: { id: string; title: string }[],
-  comments: string
+  comments: string,
+  notListed: number,
 ): string {
   const completedHtml = completedTasks.length > 0
     ? completedTasks.map(t => `
         <tr>
           <td style="padding:6px 0;border-bottom:1px solid #1A1A1A;">
             <span style="color:#C9A227;margin-right:8px;">✓</span>
-            <span style="color:#FFFFFF;font-size:14px;">${t.title}</span>
+            <span style="color:#FFFFFF;font-size:14px;">${esc(t.title)}</span>
           </td>
         </tr>`).join('')
     : `<tr><td style="padding:8px 0;color:#555555;font-size:13px;">No tasks completed</td></tr>`
@@ -137,7 +158,7 @@ function buildNotificationEmail(
         <tr>
           <td style="padding:6px 0;border-bottom:1px solid #1A1A1A;">
             <span style="color:#555555;margin-right:8px;">✗</span>
-            <span style="color:#888888;font-size:14px;">${t.title}</span>
+            <span style="color:#888888;font-size:14px;">${esc(t.title)}</span>
           </td>
         </tr>`).join('')
     : ''
@@ -147,7 +168,7 @@ function buildNotificationEmail(
       <tr><td style="padding-top:24px;">
         <p style="margin:0 0 8px;font-size:11px;color:#C9A227;font-weight:600;text-transform:uppercase;letter-spacing:0.1em;">Notes from ${memberName.split(' ')[0]}</p>
         <div style="background:#0E0E0E;border:1px solid #1A1A1A;border-left:3px solid #C9A227;border-radius:4px;padding:14px;">
-          <p style="margin:0;font-size:14px;color:#CCCCCC;line-height:1.6;">${comments.replace(/\n/g, '<br>')}</p>
+          <p style="margin:0;font-size:14px;color:#CCCCCC;line-height:1.6;">${esc(comments).replace(/\n/g, '<br>')}</p>
         </div>
       </td></tr>`
     : ''
@@ -197,6 +218,8 @@ function buildNotificationEmail(
             ${missedHtml}
           </table>
         </td></tr>
+
+        ${notListed > 0 ? `<tr><td style="padding-bottom:8px;font-size:12px;color:#777777;">Plus ${notListed} more open homework item${notListed === 1 ? '' : 's'} that didn't fit on the check-in.</td></tr>` : ''}
 
         ${commentsHtml}
 

@@ -172,6 +172,17 @@ script unsets `ANTHROPIC_API_KEY` so AI fails loud locally instead of spending t
 
 Every code change is recorded here, newest first.
 
+### 2026-12-18
+- **Weekly check-in now lists ALL open homework** (Adriana; Kate and Gina were confused). The
+  `/checkin/[token]` page only showed homework with a due date (plus every old completed item), so
+  members whose homework had no due dates saw the same stale list every week. Now: every open item,
+  dated first (overdue flagged red), then undated in My Homework order, plus anything finished this
+  week. Over 15 open items ends with "See N more outstanding homework" → `/dashboard/homework`.
+  - Submit only writes real changes: newly ticked items get `completed_at` (same as the portal),
+    unticked ones reopen, untouched ones stay as they are. Achievement check runs like in the portal.
+  - Admin "checked in" email notes open homework that didn't fit; titles/comments are escaped.
+  - Friday check-in email tells each member how many open homework items they have.
+
 ### 2026-12-17
 - **Members: My Progress page + edit submitted check-ins** (asked for by Adriana; Kate found it hard
   to fill the survey without seeing last month).

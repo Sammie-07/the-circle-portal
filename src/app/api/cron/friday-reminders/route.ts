@@ -40,7 +40,7 @@ function getWeekLabel(monday: string): string {
   return friday.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 }
 
-function memberEmailHtml(name: string, checkinUrl: string, weekLabel: string): string {
+function memberEmailHtml(name: string, checkinUrl: string, weekLabel: string, openHomework: number): string {
   const firstName = name.split(' ')[0]
   return `
 <!DOCTYPE html>
@@ -84,6 +84,9 @@ function memberEmailHtml(name: string, checkinUrl: string, weekLabel: string): s
             Mark what you got done this week. Leave a note if there's something I need to know.
             Three minutes. That's it.
           </p>
+          ${openHomework > 0 ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#AAAAAA;">
+            You have <strong style="color:#FFFFFF;">${openHomework} open homework item${openHomework === 1 ? '' : 's'}</strong>. ${openHomework === 1 ? "It's" : "They're"} all on your check-in, so you can tick off anything you've finished.
+          </p>` : ''}
           <p style="margin:0;font-size:15px;line-height:1.6;color:#AAAAAA;">
             Week of <strong style="color:#FFFFFF;">${weekLabel}</strong>
           </p>
@@ -232,6 +235,17 @@ export async function GET(request: Request) {
 
   const activeMembers = members ?? []
 
+  // Open homework per member, for the count in the email.
+  const openByMember = new Map<string, number>()
+  if (activeMembers.length > 0) {
+    const { data: openRows } = await supabase
+      .from('homework')
+      .select('member_id')
+      .eq('completed', false)
+      .in('member_id', activeMembers.map((m) => m.id))
+    for (const r of openRows ?? []) openByMember.set(r.member_id, (openByMember.get(r.member_id) ?? 0) + 1)
+  }
+
   // 2. Generate check-in tokens + send member emails
   const memberEmails: Promise<unknown>[] = []
 
@@ -270,7 +284,7 @@ export async function GET(request: Request) {
     }
 
     const checkinUrl = `${APP_URL}/checkin/${checkinToken}`
-    const html = memberEmailHtml(member.name, checkinUrl, weekLabel)
+    const html = memberEmailHtml(member.name, checkinUrl, weekLabel, openByMember.get(member.id) ?? 0)
 
     memberEmails.push(
       sendEmail(member.email, `Your Circle Check-In is Ready — ${weekLabel}`, html)
